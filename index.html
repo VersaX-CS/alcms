@@ -13259,19 +13259,158 @@ function drawDashboardCharts(){
 }
 
 /* ================= PAGE: ANALYTICS ================= */
+/* ================= ANALYTICS: shared period bar + period-aware model =================
+   One period (Daily / Weekly / Monthly / Termly / Custom / All time) drives every figure, chart and
+   table on this page, and therefore the Print and Export output too. Daily buckets visits by hour,
+   weekly and monthly by day, termly by week, custom/all-time by whichever fits the span. */
+let analyticsPeriod = {mode:'MONTH', ref:null, from:'', to:''};
+let _anCache = null;
+function analyticsMidnight(d){ return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+function analyticsISO(d){ const z = analyticsMidnight(d); return z.getFullYear()+'-'+String(z.getMonth()+1).padStart(2,'0')+'-'+String(z.getDate()).padStart(2,'0'); }
+function analyticsRange(){
+  const p = analyticsPeriod, today = analyticsMidnight(new Date());
+  const ref = p.ref ? analyticsMidnight(parseAnyDate(p.ref)||today) : today;
+  const fd = d=> d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+  const dm = v=>{ const d = parseAnyDate(v); return d ? analyticsMidnight(d) : null; };
+  let from, to, label, unit, note = '';
+  if(p.mode==='DAY'){ from = to = ref; label = fd(ref); unit = 'hour'; }
+  else if(p.mode==='WEEK'){ from = addDays(ref, -((ref.getDay()+6)%7)); to = addDays(from,6); label = 'Week of '+fd(from)+' – '+fd(to); unit = 'day'; }
+  else if(p.mode==='MONTH'){ from = new Date(ref.getFullYear(),ref.getMonth(),1); to = new Date(ref.getFullYear(),ref.getMonth()+1,0); label = from.toLocaleDateString('en-GB',{month:'long',year:'numeric'}); unit = 'day'; }
+  else if(p.mode==='TERM'){
+    const ts = DB.setup.currentTermStart ? dm(DB.setup.currentTermStart) : null, te = DB.setup.currentTermEnd ? dm(DB.setup.currentTermEnd) : null;
+    if(ts && te){ from = ts; to = te; label = (DB.setup.currentTerm||'Current term')+' ('+fd(from)+' – '+fd(to)+')'; }
+    else { to = today; from = addDays(today,-89); label = 'Last 90 days'; note = 'Term dates are not set in Setup, so the last 90 days are shown.'; }
+    unit = 'week';
+  } else if(p.mode==='CUSTOM'){
+    from = p.from ? dm(p.from) : addDays(today,-29); to = p.to ? dm(p.to) : today;
+    if(!from) from = addDays(today,-29); if(!to) to = today;
+    if(from > to){ const x = from; from = to; to = x; }
+    label = fd(from)+' – '+fd(to);
+  } else { // ALL
+    const ds = [...DB.circulation.map(x=>dm(x.dateBorrowed)), ...DB.registerLog.map(x=>dm(x.date))].filter(Boolean);
+    from = ds.length ? new Date(Math.min(...ds)) : addDays(today,-29); to = today; label = 'All time ('+fd(from)+' – '+fd(to)+')';
+  }
+  if(p.mode==='CUSTOM' || p.mode==='ALL'){
+    const span = daysBetween(from,to)+1;
+    unit = span<=1 ? 'hour' : span<=45 ? 'day' : span<=200 ? 'week' : 'month';
+  }
+  return {from, to, label, unit, note};
+}
+function analyticsBuckets(r, unit){
+  const out = [], mon = d=> addDays(d, -((d.getDay()+6)%7));
+  if(unit==='hour'){ for(let h=6; h<=18; h++) out.push({label:(h%12||12)+(h<12?'am':'pm')}); }
+  else if(unit==='day'){ for(let d=r.from; d<=r.to; d=addDays(d,1)) out.push({label:(r.to-r.from>8*86400000)? String(d.getDate()) : d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric'}), start:d, end:d}); }
+  else if(unit==='week'){ for(let d=mon(r.from); d<=r.to; d=addDays(d,7)) out.push({label:d.toLocaleDateString('en-GB',{day:'numeric',month:'short'}), start:d, end:addDays(d,6)}); }
+  else if(unit==='month'){ for(let d=new Date(r.from.getFullYear(),r.from.getMonth(),1); d<=r.to; d=new Date(d.getFullYear(),d.getMonth()+1,1)) out.push({label:d.toLocaleDateString('en-GB',{month:'short',year:'2-digit'}), start:d, end:new Date(d.getFullYear(),d.getMonth()+1,0)}); }
+  else out.push({label:'Day', start:r.from, end:r.to});
+  return out;
+}
+function analyticsBucketIndex(buckets, unit, date, timeStr){
+  if(unit==='hour'){ const m = timeToMinutes(timeStr); if(m==null) return -1; return Math.max(0, Math.min(12, Math.floor(m/60)-6)); }
+  for(let i=0;i<buckets.length;i++) if(date>=buckets[i].start && date<=buckets[i].end) return i;
+  return -1;
+}
+function analyticsModel(){
+  if(_anCache) return _anCache;
+  const r = analyticsRange();
+  const dm = v=>{ const d = parseAnyDate(v); return d ? analyticsMidnight(d) : null; };
+  const inR = d=> d && d>=r.from && d<=r.to;
+  const loans = DB.circulation.filter(x=>inR(dm(x.dateBorrowed))).map(x=>({...x, status:txnStatus(x)}));
+  const returned = DB.circulation.filter(x=>x.returnDate && inR(dm(x.returnDate)));
+  const visits = DB.registerLog.filter(x=>inR(dm(x.date)));
+  const vUnit = r.unit, lUnit = r.unit==='hour' ? 'single' : r.unit;
+  const vb = analyticsBuckets(r, vUnit), lb = analyticsBuckets(r, lUnit);
+  const z = n=> Array(n).fill(0);
+  const vCount = z(vb.length), vUniq = vb.map(()=>new Set()), vLate = z(vb.length);
+  visits.forEach(x=>{ const i = analyticsBucketIndex(vb, vUnit, dm(x.date), x.timeIn); if(i<0) return; vCount[i]++; vUniq[i].add(x.id||x.name); if(isLateEntry(x)) vLate[i]++; });
+  const lIssued = z(lb.length), lRet = z(lb.length), rLate = z(lb.length);
+  loans.forEach(x=>{ const i = analyticsBucketIndex(lb, lUnit, dm(x.dateBorrowed)); if(i>=0) lIssued[i]++; });
+  returned.forEach(x=>{ const i = analyticsBucketIndex(lb, lUnit, dm(x.returnDate)); if(i<0) return; lRet[i]++; const due = dm(x.dueDate), rd = dm(x.returnDate); if(due && rd && rd>due) rLate[i]++; });
+  const clsOf = x=> x.cls || (DB.users.find(u=>u.id===x.id)||{}).cls || 'UNKNOWN';
+  const byCls = {}; visits.forEach(x=>{ const c = clsOf(x); const o = byCls[c] = byCls[c] || {cls:c, visits:0, late:0}; o.visits++; if(isLateEntry(x)) o.late++; });
+  const lateByClass = Object.values(byCls).filter(o=>o.late>0).sort((a,b)=>b.late-a.late || b.visits-a.visits).slice(0,10);
+  const wd = z(7), hr = z(13);
+  visits.forEach(x=>{ const d = dm(x.date); if(d) wd[(d.getDay()+6)%7]++; const m = timeToMinutes(x.timeIn); if(m!=null) hr[Math.max(0,Math.min(12,Math.floor(m/60)-6))]++; });
+  const wdNames = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'], wdN = (wd[5]||wd[6]) ? 7 : 5;
+  const purposeCount = groupCount(visits, x=>x.purpose||'UNSPECIFIED');
+  const purposes = Object.entries(purposeCount).sort((a,b)=>b[1]-a[1]).slice(0,8);
+  const borrowers = {}; loans.forEach(x=>{ if(x.name) (borrowers[x.name] = borrowers[x.name] || {cls:x.cls,count:0}).count++; });
+  const topB = Object.entries(borrowers).sort((a,b)=>b[1].count-a[1].count).slice(0,5);
+  const titles = {}; loans.forEach(x=>{ if(x.title) titles[x.title] = (titles[x.title]||0)+1; });
+  const topT = Object.entries(titles).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  const ever = new Set(); loans.forEach(x=>{ if(x.userId) ever.add(x.userId); else if(x.name) ever.add('name:'+x.name); });
+  const loansByClass = groupCount(loans, x=>x.cls);
+  const sum = a=>a.reduce((p,c)=>p+c,0);
+  const lateV = sum(vLate), retN = sum(lRet), retLate = sum(rLate);
+  const pct = (a,b)=> b ? Math.round(a/b*100)+'%' : '—';
+  const overdueNow = DB.circulation.filter(x=>txnStatus(x)==='OVERDUE').length;
+  const kpis = [
+    ['Visits', visits.length], ['Unique visitors', new Set(visits.map(x=>x.id||x.name)).size],
+    ['Late check-ins', lateV+' ('+pct(lateV,visits.length)+')'],
+    ['Loans issued', loans.length], ['Returns', retN], ['Returned late', retLate+' ('+pct(retLate,retN)+')'],
+    ['Overdue now', overdueNow],
+  ];
+  return _anCache = {r, loans, visits, vb, lb, vCount, vUniq, vLate, lIssued, lRet, rLate, lateByClass, wd, wdNames, wdN, hr, purposes, topB, topT, ever, loansByClass, kpis, pct};
+}
+function setAnalyticsPeriod(mode){
+  if(mode==='CUSTOM'){ const r = analyticsRange(); analyticsPeriod.from = analyticsISO(r.from); analyticsPeriod.to = analyticsISO(r.to); }
+  analyticsPeriod.mode = mode; _anCache = null; render();
+}
+function shiftAnalyticsPeriod(dir){
+  const p = analyticsPeriod, ref = p.ref ? analyticsMidnight(parseAnyDate(p.ref)||new Date()) : analyticsMidnight(new Date());
+  let n;
+  if(dir===0) n = null;
+  else if(p.mode==='DAY') n = addDays(ref, dir);
+  else if(p.mode==='WEEK') n = addDays(ref, 7*dir);
+  else n = new Date(ref.getFullYear(), ref.getMonth()+dir, 1);
+  p.ref = n ? analyticsISO(n) : null; _anCache = null; render();
+}
+function setAnalyticsCustom(){
+  const f = document.getElementById('anFrom'), t = document.getElementById('anTo');
+  if(f && f.value) analyticsPeriod.from = f.value;
+  if(t && t.value) analyticsPeriod.to = t.value;
+  _anCache = null; render();
+}
+function analyticsPeriodBarHtml(r){
+  const p = analyticsPeriod, modes = [['DAY','Daily'],['WEEK','Weekly'],['MONTH','Monthly'],['TERM','Termly'],['CUSTOM','Custom'],['ALL','All time']];
+  const step = ['DAY','WEEK','MONTH'].includes(p.mode);
+  return `<div class="card panel" style="margin-bottom:14px;padding:12px 14px">
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      ${modes.map(([m,l])=>`<button type="button" class="btn small ${p.mode===m?'':'secondary'}" onclick="setAnalyticsPeriod('${m}')">${l}</button>`).join('')}
+      ${step ? `<button type="button" class="btn secondary small" aria-label="Previous period" onclick="shiftAnalyticsPeriod(-1)">‹</button><button type="button" class="btn secondary small" onclick="shiftAnalyticsPeriod(0)">Today</button><button type="button" class="btn secondary small" aria-label="Next period" onclick="shiftAnalyticsPeriod(1)">›</button>` : ''}
+      ${p.mode==='CUSTOM' ? `<input type="date" id="anFrom" value="${analyticsISO(r.from)}" onchange="setAnalyticsCustom()" style="width:auto"> <span style="color:var(--muted)">to</span> <input type="date" id="anTo" value="${analyticsISO(r.to)}" onchange="setAnalyticsCustom()" style="width:auto">` : ''}
+      <strong style="margin-left:auto;font-size:13px">${esc(r.label)}</strong>
+    </div>
+    ${r.note ? `<div class="hint" style="margin-top:6px">${esc(r.note)}</div>` : ''}
+    <div class="hint" style="margin-top:6px">The period applies to visits, loans, returns, top lists and class reach. Collection, condition and member-category charts show the current position.</div>
+  </div>`;
+}
+/* One registry drives the page layout, print and export so the three can never drift apart. */
+const ANALYTICS_CHARTS = [
+  {id:'chVisits', heading:'Visits over time'},
+  {id:'chCheckPunct', heading:'Check-in punctuality'},
+  {id:'chReturnPunct', heading:'Return punctuality'},
+  {id:'chAnMonthly', heading:'Circulation over time'},
+  {id:'chLateClass', heading:'Late check-ins by class'},
+  {id:'chClassReach', heading:'Class reach'},
+  {id:'chWeekday', heading:'Busiest weekday'},
+  {id:'chHour', heading:'Busiest hour'},
+  {id:'chPurpose', heading:'Register visit purpose'},
+  {id:'chMemberCat', heading:'Members by category'},
+  {id:'chMainClass', heading:'Collection by main class'},
+  {id:'chCondition', heading:'Book condition analysis'},
+];
 function pageAnalytics(){
-  const t = DB.circulation;
-  const byBorrower = {}; t.forEach(x=>{ if(x.name) (byBorrower[x.name]=byBorrower[x.name]||{cls:x.cls,count:0}).count++; });
-  const topB = Object.entries(byBorrower).sort((a,b)=>b[1].count-a[1].count).slice(0,5);
-  const byTitle = {}; t.forEach(x=>{ if(x.title) byTitle[x.title]=(byTitle[x.title]||0)+1; });
-  const topT = Object.entries(byTitle).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  _anCache = null;
+  const m = analyticsModel(), t = m.loans;
   // Cache the full loan list behind each row so hover/double-click can look it up by index
   // without re-scanning DB.circulation or fiddling with escaped names in inline handlers.
-  ANALYTICS_TOP_BORROWERS = topB.map(e=>{
+  ANALYTICS_TOP_BORROWERS = m.topB.map(e=>{
     const loans = t.filter(x=>x.name===e[0]);
     return {name:e[0], userId:loans[0]?.userId, cls:e[1].cls, count:e[1].count, loans:loans};
   });
-  ANALYTICS_TOP_TITLES = topT.map(e=>({title:e[0], count:e[1], loans:t.filter(x=>x.title===e[0])}));
+  ANALYTICS_TOP_TITLES = m.topT.map(e=>({title:e[0], count:e[1], loans:t.filter(x=>x.title===e[0])}));
+  const topB = m.topB, topT = m.topT;
   return `
   <div class="panel-head panel-head-row" style="margin-bottom:14px">
     <div></div>
@@ -13280,29 +13419,24 @@ function pageAnalytics(){
       <button class="btn secondary small" onclick="exportAnalyticsAll()">⭳ Export</button>
     </div>
   </div>
+  ${analyticsPeriodBarHtml(m.r)}
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px">
+    ${m.kpis.map(k=>`<div class="card" style="padding:10px 12px"><div class="hint">${esc(k[0])}</div><div style="font-size:20px;font-weight:700">${esc(String(k[1]))}</div></div>`).join('')}
+  </div>
   <div class="grid two-col">
     <div class="card panel">
       <div class="panel-head"><h3>Top 5 borrowers</h3><div class="hint">Hover a row for their books · double-click for full details</div></div>
       <div class="table-wrap"><table class="datatable"><thead><tr><th>#</th><th>Name</th><th>Class / Designation</th><th>Books borrowed</th></tr></thead>
-      <tbody>${topB.map((e,i)=>`<tr class="hoverable-row" onmouseenter="showBorrowerHoverTip(event,${i})" onmousemove="moveAnalyticsHoverTip(event)" onmouseleave="hideAnalyticsHoverTip()" ondblclick="openBorrowerLoansModal(${i})"><td>${i+1}</td><td>${esc(e[0])}</td><td>${esc(e[1].cls)}</td><td>${e[1].count}</td></tr>`).join('')||'<tr><td colspan=4><div class="empty">No loans yet</div></td></tr>'}</tbody></table></div>
+      <tbody>${topB.length ? topB.map((e,i)=>`<tr class="hoverable-row" onmouseenter="showBorrowerHoverTip(event,${i})" onmousemove="moveAnalyticsHoverTip(event)" onmouseleave="hideAnalyticsHoverTip()" ondblclick="openBorrowerLoansModal(${i})"><td>${i+1}</td><td>${esc(e[0])}</td><td>${esc(e[1].cls||'—')}</td><td>${e[1].count}</td></tr>`).join('') : '<tr><td colspan="4">No loans in this period</td></tr>'}</tbody></table></div>
     </div>
     <div class="card panel">
       <div class="panel-head"><h3>Top 5 borrowed titles</h3><div class="hint">Hover a row for borrowers · double-click for full details</div></div>
       <div class="table-wrap"><table class="datatable"><thead><tr><th>#</th><th>Title</th><th>Times borrowed</th></tr></thead>
-      <tbody>${topT.map((e,i)=>`<tr class="hoverable-row" onmouseenter="showTitleHoverTip(event,${i})" onmousemove="moveAnalyticsHoverTip(event)" onmouseleave="hideAnalyticsHoverTip()" ondblclick="openTitleLoansModal(${i})"><td>${i+1}</td><td>${esc(e[0])}</td><td>${e[1]}</td></tr>`).join('')||'<tr><td colspan=3><div class="empty">No loans yet</div></td></tr>'}</tbody></table></div>
+      <tbody>${topT.length ? topT.map((e,i)=>`<tr class="hoverable-row" onmouseenter="showTitleHoverTip(event,${i})" onmousemove="moveAnalyticsHoverTip(event)" onmouseleave="hideAnalyticsHoverTip()" ondblclick="openTitleLoansModal(${i})"><td>${i+1}</td><td>${esc(e[0])}</td><td>${e[1]}</td></tr>`).join('') : '<tr><td colspan="3">No loans in this period</td></tr>'}</tbody></table></div>
     </div>
   </div>
   <div class="grid charts-row">
-    <div class="card chart-box"><h4>Collection by main class</h4><div class="chart-canvas-wrap"><canvas id="chMainClass"></canvas></div></div>
-    <div class="card chart-box"><h4>Class reach — members who have borrowed vs never</h4><div class="chart-canvas-wrap"><canvas id="chClassReach"></canvas></div></div>
-  </div>
-  <div class="grid charts-row">
-    ${analyticsChartBoxHtml('chAnMonthly','Monthly circulation trend')}
-    ${analyticsChartBoxHtml('chCondition','Book condition analysis')}
-    ${analyticsChartBoxHtml('chLoanStatus','Loan status breakdown')}
-    ${analyticsChartBoxHtml('chMemberCat','Members by category')}
-    ${analyticsChartBoxHtml('chClassBorrow','Borrowing by class')}
-    ${analyticsChartBoxHtml('chPurpose','Register visit purpose')}
+    ${ANALYTICS_CHARTS.map(c=>analyticsChartBoxHtml(c.id, c.heading)).join('')}
   </div>
   `;
 }
@@ -13416,182 +13550,134 @@ function openTitleLoansModal(idx){
     rows
   );
 }
-/* Renders one chart card: heading + caption on top, the live canvas on the left and a compact
-   table of the exact data behind it on the right (same aggregates used for CSV/Excel export). */
-function analyticsChartBoxHtml(canvasId, heading, caption){
+/* Renders one chart card: heading on top, the live canvas on the left and a compact table of the
+   exact data behind it on the right (the same aggregates used for print and CSV/Excel/PDF export). */
+function analyticsChartBoxHtml(canvasId, heading){
   const sec = analyticsChartDataSections().find(s=>s.heading===heading);
   const tableHtml = sec ? `
     <div class="chart-data-table"><table><thead><tr>${sec.columns.map(c=>`<th>${esc(c.label)}</th>`).join('')}</tr></thead>
-    <tbody>${sec.rows.length ? sec.rows.map(r=>`<tr>${sec.columns.map(c=>`<td>${esc(c.get(r))}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${sec.columns.length}">No data yet</td></tr>`}</tbody></table></div>` : '';
+    <tbody>${sec.rows.length ? sec.rows.map(r=>`<tr>${sec.columns.map(c=>`<td>${esc(c.get(r))}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${sec.columns.length}">No data in this period</td></tr>`}</tbody></table></div>` : '';
   return `<div class="card chart-box has-table"><h4>${esc(heading)}</h4>
     <div class="chart-box-body"><div class="chart-canvas-wrap"><canvas id="${canvasId}"></canvas></div>${tableHtml}</div></div>`;
 }
-/* Print / export for the Analytics page — the top borrowers, top titles, and full overdue
-   detail table, which together are the actual data (not just charts) shown on this page. */
-function analyticsReportSections(){
-  const t = DB.circulation;
-  const overdueRows = t.filter(x=>txnStatus(x)==='OVERDUE').map(x=>({...x, daysOverdue: daysBetween(parseAnyDate(x.dueDate), new Date())}))
-    .sort((a,b)=>b.daysOverdue-a.daysOverdue);
-  const byBorrower = {}; t.forEach(x=>{ if(x.name) (byBorrower[x.name]=byBorrower[x.name]||{cls:x.cls,count:0}).count++; });
-  const topB = Object.entries(byBorrower).sort((a,b)=>b[1].count-a[1].count).slice(0,5);
-  const byTitle = {}; t.forEach(x=>{ if(x.title) byTitle[x.title]=(byTitle[x.title]||0)+1; });
-  const topT = Object.entries(byTitle).sort((a,b)=>b[1]-a[1]).slice(0,5);
-  return { overdueRows, topB, topT };
-}
-function analyticsChartSections(){
-  // Charts only exist as data once rendered (Chart.js canvases), so this is best-effort:
-  // any chart not currently drawn (e.g. still loading) is simply skipped rather than
-  // producing a broken image block. Each chart is paired with its underlying data table
-  // (same aggregates used on-screen / for export) so print shows both side by side.
-  const charts = [
-    {id:'chAnMonthly', heading:'Monthly circulation trend'},
-    {id:'chCondition', heading:'Book condition analysis'},
-    {id:'chLoanStatus', heading:'Loan status breakdown'},
-    {id:'chMemberCat', heading:'Members by category'},
-    {id:'chClassBorrow', heading:'Borrowing by class'},
-    {id:'chPurpose', heading:'Register visit purpose'},
+function analyticsChartDataSections(){
+  const m = analyticsModel(), pct = m.pct, c = DB.catalogue, u = DB.users;
+  const bucketRows = (labels, ...cols)=> labels.map((b,i)=>[b.label, ...cols.map(a=>a[i])]);
+  const byMain = Object.entries(groupCount(c, b=>(b.mainClass||'UNCLASSIFIED').replace(/^\d+\s*–\s*/,''))).sort((a,b)=>b[1]-a[1]);
+  const reach = classReachRows();
+  return [
+    { heading:'Visits over time', columns:[{label:'Period',get:r=>r[0]},{label:'Visits',get:r=>r[1]},{label:'Unique visitors',get:r=>r[2]}],
+      rows: bucketRows(m.vb, m.vCount, m.vUniq.map(x=>x.size)) },
+    { heading:'Check-in punctuality', columns:[{label:'Period',get:r=>r[0]},{label:'On time',get:r=>r[1]},{label:'Late',get:r=>r[2]},{label:'Late %',get:r=>r[3]}],
+      rows: m.vb.map((b,i)=>[b.label, m.vCount[i]-m.vLate[i], m.vLate[i], pct(m.vLate[i], m.vCount[i])]) },
+    { heading:'Return punctuality', columns:[{label:'Period',get:r=>r[0]},{label:'Returned on time',get:r=>r[1]},{label:'Returned late',get:r=>r[2]},{label:'Late %',get:r=>r[3]}],
+      rows: m.lb.map((b,i)=>[b.label, m.lRet[i]-m.rLate[i], m.rLate[i], pct(m.rLate[i], m.lRet[i])]) },
+    { heading:'Circulation over time', columns:[{label:'Period',get:r=>r[0]},{label:'Loans issued',get:r=>r[1]},{label:'Returns',get:r=>r[2]}],
+      rows: bucketRows(m.lb, m.lIssued, m.lRet) },
+    { heading:'Late check-ins by class', columns:[{label:'Class',get:r=>r.cls},{label:'Visits',get:r=>r.visits},{label:'Late',get:r=>r.late},{label:'Late %',get:r=>pct(r.late,r.visits)}],
+      rows: m.lateByClass },
+    { heading:'Class reach', columns:[
+      {label:'Class / Designation',get:r=>r.cls},{label:'Members',get:r=>r.members},{label:'Loans',get:r=>r.loans},
+      {label:'Borrowed',get:r=>r.borrowed},{label:'Not borrowed',get:r=>r.never},{label:'Reach %',get:r=>r.pct+'%'},
+    ], rows: reach },
+    { heading:'Busiest weekday', columns:[{label:'Day',get:r=>r[0]},{label:'Visits',get:r=>r[1]}],
+      rows: m.wdNames.slice(0,m.wdN).map((d,i)=>[d, m.wd[i]]) },
+    { heading:'Busiest hour', columns:[{label:'Hour',get:r=>r[0]},{label:'Visits',get:r=>r[1]}],
+      rows: m.hr.map((n,i)=>{ const h=i+6; return [(h%12||12)+(h<12?'am':'pm'), n]; }) },
+    { heading:'Register visit purpose', columns:[{label:'Purpose',get:r=>r[0]},{label:'Visits',get:r=>r[1]}], rows: m.purposes },
+    { heading:'Members by category', columns:[{label:'Category',get:r=>r[0]},{label:'Count',get:r=>r[1]}], rows:Object.entries(groupCount(u, x=>x.category)) },
+    { heading:'Collection by main class', columns:[{label:'Main class',get:r=>r[0]},{label:'Titles',get:r=>r[1]}], rows: byMain },
+    { heading:'Book condition analysis', columns:[{label:'Condition',get:r=>r[0]},{label:'Count',get:r=>r[1]}], rows:Object.entries(groupCount(c, b=>b.condition||'UNKNOWN')) },
   ];
-  const dataSections = analyticsChartDataSections();
-  return charts
-    .filter(c=> chartInstances[c.id])
-    .map(c=>{
-      const data = dataSections.find(s=>s.heading===c.heading);
-      return { heading:c.heading, image: chartInstances[c.id].toBase64Image(), columns: data && data.columns, rows: data && data.rows };
-    });
 }
-function printAnalyticsReport(){
-  const { overdueRows, topB, topT } = analyticsReportSections();
-  printMultiSection('Analytics', 'Top borrowers, top titles &amp; overdue detail', [
-    { heading:'Top 5 borrowers', columns:[
-      {label:'Name', get:r=>r[0]}, {label:'Class / Designation', get:r=>r[1].cls}, {label:'Books borrowed', get:r=>r[1].count},
-    ], rows: topB },
-    { heading:'Top 5 borrowed titles', columns:[
-      {label:'Title', get:r=>r[0]}, {label:'Times borrowed', get:r=>r[1]},
-    ], rows: topT },
-    ...analyticsChartSections(),
-    ...analyticsSkipSections(),
-    { heading:'Overdue detail', columns:[
-      {label:'Member', get:r=>r.name}, {label:'Acc. No', get:r=>r.acc}, {label:'Title', get:r=>r.title},
-      {label:'Due date', get:r=>fmtDate(r.dueDate)}, {label:'Days overdue', get:r=>r.daysOverdue},
-    ], rows: overdueRows },
-  ]);
-}
-/* Chart data as plain tables (heading/columns/rows), independent of whether the Chart.js
-   canvases have actually been drawn yet — used for CSV/Excel/PDF export, which can't embed the
-   chart images themselves the way the printed report does. */
-/* Members who have ever appeared as a borrower, per class — shared by the Class reach chart and
-   its export section so the two can never drift apart. */
+/* Members who borrowed in the chosen period, per class — shared by the Class reach chart and its
+   table/export so the two can never drift apart. */
 function classReachRows(){
-  const u = DB.users;
-  const ever = new Set();
-  DB.circulation.forEach(x=>{ if(x.userId) ever.add(x.userId); else if(x.name) ever.add('name:'+x.name); });
+  const m = analyticsModel();
   return [...sortedClasses(), ...(DB.setup.staffDesignations||[])].map(cls=>{
-    const members = u.filter(m=> (m.cls||'')===cls);
+    const members = DB.users.filter(x=> (x.cls||'')===cls);
     if(!members.length) return null;
-    const borrowed = members.filter(m=> ever.has(m.id) || ever.has('name:'+m.name)).length;
-    return {cls, members: members.length, borrowed, never: members.length - borrowed,
+    const borrowed = members.filter(x=> m.ever.has(x.id) || m.ever.has('name:'+x.name)).length;
+    return {cls, members: members.length, borrowed, never: members.length - borrowed, loans: m.loansByClass[cls]||0,
       pct: members.length ? Math.round(borrowed/members.length*100) : 0};
   }).filter(Boolean).sort((a,b)=> b.never - a.never);
 }
-function analyticsChartDataSections(){
-  const c = DB.catalogue, t = DB.circulation.map(x=>({...x, status:txnStatus(x)})), u = DB.users, reg = DB.registerLog;
-  const byMonth = {};
-  t.forEach(x=>{ const d=parseAnyDate(x.dateBorrowed); if(!d) return; const k=d.toLocaleDateString('en-GB',{month:'short',year:'2-digit'}); byMonth[k]=(byMonth[k]||0)+1; });
-  const byCond = groupCount(c, b=>b.condition||'UNKNOWN');
-  const byStatus = groupCount(t, x=>x.status);
-  const byMemberCat = groupCount(u, x=>x.category);
-  const byClassBorrow = groupCount(t, x=>x.cls);
-  const topClasses = Object.entries(byClassBorrow).sort((a,b)=>b[1]-a[1]).slice(0,8);
-  const byPurpose = groupCount(reg, x=>x.purpose||'UNSPECIFIED');
-  const topPurpose = Object.entries(byPurpose).sort((a,b)=>b[1]-a[1]).slice(0,8);
-  return [
-    { heading:'Monthly circulation trend', columns:[{label:'Month',get:r=>r[0]},{label:'Loans issued',get:r=>r[1]}], rows:Object.entries(byMonth) },
-    { heading:'Book condition analysis', columns:[{label:'Condition',get:r=>r[0]},{label:'Count',get:r=>r[1]}], rows:Object.entries(byCond) },
-    { heading:'Loan status breakdown', columns:[{label:'Status',get:r=>r[0]},{label:'Count',get:r=>r[1]}], rows:Object.entries(byStatus) },
-    { heading:'Members by category', columns:[{label:'Category',get:r=>r[0]},{label:'Count',get:r=>r[1]}], rows:Object.entries(byMemberCat) },
-    { heading:'Borrowing by class', columns:[{label:'Class',get:r=>r[0]},{label:'Loans',get:r=>r[1]}], rows:topClasses },
-    { heading:'Register visit purpose', columns:[{label:'Purpose',get:r=>r[0]},{label:'Visits',get:r=>r[1]}], rows:topPurpose },
-    { heading:'Class reach', columns:[
-      {label:'Class / Designation',get:r=>r.cls},{label:'Members',get:r=>r.members},
-      {label:'Has borrowed',get:r=>r.borrowed},{label:'Never borrowed',get:r=>r.never},{label:'Reach %',get:r=>r.pct+'%'},
-    ], rows:classReachRows() },
-  ];
-}
-function exportAnalyticsAll(){
-  const { overdueRows, topB, topT } = analyticsReportSections();
-  // Chart images embed into the PDF (and are simply ignored by the CSV/Excel writers, which
-  // only read .columns/.rows) so exporting still gets the full chart+data pairing where the
-  // output format supports it.
-  const chartData = analyticsChartDataSections().map(sec=>{
-    const inst = Object.entries({chAnMonthly:'Monthly circulation trend', chCondition:'Book condition analysis', chLoanStatus:'Loan status breakdown', chMemberCat:'Members by category', chClassBorrow:'Borrowing by class', chPurpose:'Register visit purpose', chClassReach:'Class reach'})
-      .find(([id,heading])=>heading===sec.heading);
-    const chart = inst && chartInstances[inst[0]];
+/* Print / export sections: KPIs, top lists, every chart paired with its table (the print and the
+   PDF export embed the chart image; CSV/Excel keep the table), skip list and overdue detail. */
+function analyticsAllSections(){
+  _anCache = null;
+  const m = analyticsModel();
+  const overdueRows = DB.circulation.filter(x=>txnStatus(x)==='OVERDUE').map(x=>({...x, daysOverdue: daysBetween(parseAnyDate(x.dueDate), new Date())})).sort((a,b)=>b.daysOverdue-a.daysOverdue);
+  const charts = analyticsChartDataSections().map(sec=>{
+    const reg = ANALYTICS_CHARTS.find(c=>c.heading===sec.heading);
+    const chart = reg && chartInstances[reg.id];
     return chart ? {...sec, image: chart.toBase64Image()} : sec;
   });
-  const sections = [
-    { heading:'Top 5 borrowers', columns:[
-      {label:'Name', get:r=>r[0]}, {label:'Class / Designation', get:r=>r[1].cls}, {label:'Books borrowed', get:r=>r[1].count},
-    ], rows: topB },
-    { heading:'Top 5 borrowed titles', columns:[
-      {label:'Title', get:r=>r[0]}, {label:'Times borrowed', get:r=>r[1]},
-    ], rows: topT },
-    ...chartData,
+  return { m, sections: [
+    { heading:'Summary — '+m.r.label, columns:[{label:'Measure',get:r=>r[0]},{label:'Value',get:r=>r[1]}], rows: m.kpis },
+    { heading:'Top 5 borrowers', columns:[{label:'Name',get:r=>r[0]},{label:'Class / Designation',get:r=>r[1].cls},{label:'Books borrowed',get:r=>r[1].count}], rows: m.topB },
+    { heading:'Top 5 borrowed titles', columns:[{label:'Title',get:r=>r[0]},{label:'Times borrowed',get:r=>r[1]}], rows: m.topT },
+    ...charts,
     ...analyticsSkipSections(),
-    { heading:'Overdue detail', columns:[
-      {label:'Member', get:r=>r.name}, {label:'Acc. No', get:r=>r.acc}, {label:'Title', get:r=>r.title},
-      {label:'Due date', get:r=>fmtDate(r.dueDate)}, {label:'Days overdue', get:r=>r.daysOverdue},
+    { heading:'Overdue detail (current)', columns:[
+      {label:'Member',get:r=>r.name},{label:'Acc. No',get:r=>r.acc},{label:'Title',get:r=>r.title},
+      {label:'Due date',get:r=>fmtDate(r.dueDate)},{label:'Days overdue',get:r=>r.daysOverdue},
     ], rows: overdueRows },
-  ];
+  ]};
+}
+function printAnalyticsReport(){
+  const {m, sections} = analyticsAllSections();
+  printMultiSection('Analytics', m.r.label, sections);
+}
+function exportAnalyticsAll(){
+  const {sections} = analyticsAllSections();
   openMultiSectionExportModal('Analytics', 'analytics_full', sections);
 }
 function drawAnalyticsCharts(){
-  const c = DB.catalogue, t = DB.circulation.map(x=>({...x, status:txnStatus(x)})), u = DB.users, reg = DB.registerLog;
+  _anCache = null;
+  const m = analyticsModel(), c = DB.catalogue;
+  const G='#4C7C5E', R='#A8452F', D='#1F3A2E', B='#6E5A3C';
+  const leg = {legend:{position:'bottom', labels:{boxWidth:10,font:{size:10}}}}, noLeg = {legend:{display:false}};
+  const stacked = {scales:{x:{stacked:true}, y:{stacked:true, beginAtZero:true, ticks:{precision:0}}}, plugins:leg};
+  const labels = b=> b.map(x=>x.label);
 
-  // Draw dashboard charts
-  const byClass = groupCount(c, b=>(b.mainClass||'UNCLASSIFIED').replace(/^\d+\s*–\s*/,''));
-  const classEntries = Object.entries(byClass).sort((a,b)=>b[1]-a[1]);
-  makeChart('chMainClass',{type:'doughnut', data:{labels:classEntries.map(e=>e[0]), datasets:[{data:classEntries.map(e=>e[1]), backgroundColor:PALETTE}]},
+  makeChart('chVisits',{type:'bar', data:{labels:labels(m.vb), datasets:[
+    {label:'Visits', data:m.vCount, backgroundColor:G},
+    {label:'Unique visitors', data:m.vUniq.map(x=>x.size), type:'line', borderColor:B, backgroundColor:B, tension:.3}]},
+    options:{scales:{y:{beginAtZero:true, ticks:{precision:0}}}, plugins:leg}});
+  makeChart('chCheckPunct',{type:'bar', data:{labels:labels(m.vb), datasets:[
+    {label:'On time', data:m.vCount.map((n,i)=>n-m.vLate[i]), backgroundColor:G},
+    {label:'Late', data:m.vLate, backgroundColor:R}]}, options:stacked});
+  makeChart('chReturnPunct',{type:'bar', data:{labels:labels(m.lb), datasets:[
+    {label:'Returned on time', data:m.lRet.map((n,i)=>n-m.rLate[i]), backgroundColor:G},
+    {label:'Returned late', data:m.rLate, backgroundColor:R}]}, options:stacked});
+  makeChart('chAnMonthly',{type:'line', data:{labels:labels(m.lb), datasets:[
+    {label:'Loans issued', data:m.lIssued, borderColor:D, backgroundColor:'rgba(31,58,46,.12)', fill:true, tension:.3},
+    {label:'Returns', data:m.lRet, borderColor:B, backgroundColor:B, tension:.3}]},
+    options:{scales:{y:{beginAtZero:true, ticks:{precision:0}}}, plugins:leg}});
+  makeChart('chLateClass',{type:'bar', data:{labels:m.lateByClass.map(o=>o.cls), datasets:[
+    {label:'On time', data:m.lateByClass.map(o=>o.visits-o.late), backgroundColor:G},
+    {label:'Late', data:m.lateByClass.map(o=>o.late), backgroundColor:R}]},
+    options:{indexAxis:'y', scales:{x:{stacked:true, ticks:{precision:0}}, y:{stacked:true}}, plugins:leg}});
+  const reach = classReachRows().slice(0,12);
+  makeChart('chClassReach',{type:'bar', data:{labels:reach.map(e=>e.cls), datasets:[
+    {label:'Borrowed in period', data:reach.map(e=>e.borrowed), backgroundColor:G},
+    {label:'Not borrowed', data:reach.map(e=>e.never), backgroundColor:R}]},
+    options:{indexAxis:'y', scales:{x:{stacked:true}, y:{stacked:true}}, plugins:leg}});
+  makeChart('chWeekday',{type:'bar', data:{labels:m.wdNames.slice(0,m.wdN), datasets:[{data:m.wd.slice(0,m.wdN), backgroundColor:G}]},
+    options:{scales:{y:{beginAtZero:true, ticks:{precision:0}}}, plugins:noLeg}});
+  makeChart('chHour',{type:'bar', data:{labels:m.hr.map((n,i)=>{ const h=i+6; return (h%12||12)+(h<12?'am':'pm'); }), datasets:[{data:m.hr, backgroundColor:B}]},
+    options:{scales:{y:{beginAtZero:true, ticks:{precision:0}}}, plugins:noLeg}});
+  makeChart('chPurpose',{type:'bar', data:{labels:m.purposes.map(e=>e[0]), datasets:[{data:m.purposes.map(e=>e[1]), backgroundColor:R}]},
+    options:{indexAxis:'y', plugins:noLeg}});
+  const cat = groupCount(DB.users, x=>x.category);
+  makeChart('chMemberCat',{type:'bar', data:{labels:Object.keys(cat), datasets:[{data:Object.values(cat), backgroundColor:G}]}, options:{plugins:noLeg}});
+  const byMain = Object.entries(groupCount(c, b=>(b.mainClass||'UNCLASSIFIED').replace(/^\d+\s*–\s*/,''))).sort((a,b)=>b[1]-a[1]);
+  makeChart('chMainClass',{type:'doughnut', data:{labels:byMain.map(e=>e[0]), datasets:[{data:byMain.map(e=>e[1]), backgroundColor:PALETTE}]},
     options:{plugins:{legend:{position:'right', labels:{boxWidth:10,font:{size:10}}}}}});
-
-  // Replaces the old "Members by class" doughnut, which only restated the register — a head
-  // count per class is already on screen in Members and tells you nothing you can act on.
-  // Reach does: for each class, how many of its members have ever borrowed against how many
-  // never have. The never-borrowed bar is the list of classes to target for a library visit,
-  // a book talk or a class teacher conversation, which is the question this page exists for.
-  const reachClasses = classReachRows().slice(0,12);
-  makeChart('chClassReach',{type:'bar',
-    data:{labels:reachClasses.map(e=>e.cls), datasets:[
-      {label:'Has borrowed', data:reachClasses.map(e=>e.borrowed), backgroundColor:'#4C7C5E'},
-      {label:'Never borrowed', data:reachClasses.map(e=>e.never), backgroundColor:'#A8452F'},
-    ]},
-    options:{indexAxis:'y', scales:{x:{stacked:true}, y:{stacked:true}}, plugins:{legend:{position:'bottom', labels:{boxWidth:10,font:{size:10}}}}}});
-
-  const byMonth = {};
-  t.forEach(x=>{ const d=parseAnyDate(x.dateBorrowed); if(!d) return; const k=d.toLocaleDateString('en-GB',{month:'short',year:'2-digit'}); byMonth[k]=(byMonth[k]||0)+1; });
-  makeChart('chAnMonthly',{type:'line', data:{labels:Object.keys(byMonth), datasets:[{label:'Loans issued', data:Object.values(byMonth), borderColor:'#1F3A2E', backgroundColor:'rgba(31,58,46,.12)', fill:true, tension:.3}]},
-    options:{plugins:{legend:{display:false}}}});
-
-  const byCond = groupCount(c, b=>b.condition||'UNKNOWN');
-  makeChart('chCondition',{type:'doughnut', data:{labels:Object.keys(byCond), datasets:[{data:Object.values(byCond), backgroundColor:PALETTE}]},
-    options:{plugins:{legend:{position:'right',labels:{boxWidth:10,font:{size:10}}}}}});
-
-  const byStatus = groupCount(t, x=>x.status);
-  makeChart('chLoanStatus',{type:'doughnut', data:{labels:Object.keys(byStatus), datasets:[{data:Object.values(byStatus), backgroundColor:PALETTE}]},
-    options:{plugins:{legend:{position:'right',labels:{boxWidth:10,font:{size:10}}}}}});
-
-  const byMemberCat = groupCount(u, x=>x.category);
-  makeChart('chMemberCat',{type:'bar', data:{labels:Object.keys(byMemberCat), datasets:[{data:Object.values(byMemberCat), backgroundColor:'#4C7C5E'}]},
-    options:{plugins:{legend:{display:false}}}});
-
-  const byClassBorrow = groupCount(t, x=>x.cls);
-  const topClasses = Object.entries(byClassBorrow).sort((a,b)=>b[1]-a[1]).slice(0,8);
-  makeChart('chClassBorrow',{type:'bar', data:{labels:topClasses.map(e=>e[0]), datasets:[{data:topClasses.map(e=>e[1]), backgroundColor:'#6E5A3C'}]},
-    options:{indexAxis:'y', plugins:{legend:{display:false}}}});
-
-  const byPurpose = groupCount(reg, x=>x.purpose||'UNSPECIFIED');
-  const topPurpose = Object.entries(byPurpose).sort((a,b)=>b[1]-a[1]).slice(0,8);
-  makeChart('chPurpose',{type:'bar', data:{labels:topPurpose.map(e=>e[0]), datasets:[{data:topPurpose.map(e=>e[1]), backgroundColor:'#A8452F'}]},
-    options:{indexAxis:'y', plugins:{legend:{display:false}}}});
+  const cond = groupCount(c, b=>b.condition||'UNKNOWN');
+  makeChart('chCondition',{type:'doughnut', data:{labels:Object.keys(cond), datasets:[{data:Object.values(cond), backgroundColor:PALETTE}]},
+    options:{plugins:{legend:{position:'right', labels:{boxWidth:10,font:{size:10}}}}}});
 }
 
 /* ================= PAGE: CATALOGUE ================= */
@@ -20492,8 +20578,8 @@ function memberSkipsTabHtml(u){
 }
 
 function analyticsSkipSections(){
-  const b = skipRangeBounds('ALL');
-  return skipReportSections(getSkipRecords({from:b.from, to:b.to}), {withKpis:true, note:'tracked from '+fmtDate(b.from)});
+  const r = analyticsRange();
+  return skipReportSections(getSkipRecords({from:analyticsISO(r.from), to:analyticsISO(r.to)}), {withKpis:true, note:r.label});
 }
 
 /* ================= ABSENT FROM SCHOOL =================
@@ -26167,7 +26253,7 @@ function downloadUserGuidePDF(){
 const GUIDE_SECTIONS = [
   {h:"Home", ic:"home", b:"Greeting, weather scene, today's numbers (issued, returned, visits, overdue) and shortcuts. The Due today & overdue alert can be dismissed for the day."},
   {h:"Dashboard", ic:"bars", b:"Collection size, availability, active loans, recent activity, today's schedule and members needing attention. \"Generate comprehensive report\" prints a report for any period."},
-  {h:"Analytics", ic:"linechart", b:"Top borrowers and titles, monthly circulation, condition, loan status, borrowing by class and Class reach (who has never borrowed). Print and Export cover the whole page."},
+  {h:"Analytics", ic:"linechart", b:"One period bar (Daily, Weekly, Monthly, Termly, Custom, All time) drives every figure and chart: visits, check-in and return punctuality, circulation, late check-ins by class, busiest weekday and hour, visit purpose and class reach, plus current collection, condition and member charts. Print and Export include every chart with its data table."},
   {h:"Catalogue", ic:"book", b:"Search and browse every title. Details shows the full record and its loan history, and can generate a catalogue card (barcode or QR). Admins add, edit, archive withdrawn titles, export and print cards."},
   {h:"Members", ic:"person", b:"Students and staff. Open a profile for Loans, Subjects, Visits, Fines and Reservations, or to print an ID card or the full history. Use Mark inactive (selected) at the end of a session; Archive restores or deletes for good."},
   {h:"Assets & Equipment", ic:"gear", b:"Track non-book assets (furniture, electronics and similar) by tag, with scan lookup, add, edit, print and export."},
