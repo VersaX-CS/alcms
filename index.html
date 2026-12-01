@@ -7242,6 +7242,7 @@ function migrateNewFeatureData(db){
   ];
   if(!Array.isArray(db.consequenceLog)) db.consequenceLog = [];
   if(!Array.isArray(db.suspensionLog)) db.suspensionLog = [];
+  if(!Array.isArray(db.challenges)) db.challenges = [];
   if(!Array.isArray(db.externalExams)) db.externalExams = [];
   // A rule whose wording says "suspended" but was never given a Suspend setting (older/default rules) now
   // actually suspends. A rule the admin has explicitly saved with the box ticked or unticked is left alone.
@@ -7609,7 +7610,7 @@ function buildSeedDB(){
       {id:'ST-3', day:'MONDAY', time:'14:30', category:'Staff Meeting', title:'', leadMinutes:15, notes:'', active:true},
       {id:'ST-4', day:'EVERYDAY', time:'15:30', category:'Closing', title:'', leadMinutes:10, notes:'', active:true},
     ],
-    setup, reminders: [], reservations: [], notifications: [], versions: [], trash: [], archive: {users:[], catalogue:[]}, consequenceLog: [], suspensionLog: [], externalExams: [], equipment: [], activityLog: [], meta:{seededAt: new Date().toISOString()}
+    setup, reminders: [], reservations: [], notifications: [], versions: [], trash: [], archive: {users:[], catalogue:[]}, consequenceLog: [], suspensionLog: [], challenges: [], externalExams: [], equipment: [], activityLog: [], meta:{seededAt: new Date().toISOString()}
   };
 }
 
@@ -8344,7 +8345,7 @@ function restartOutstandingSummaryTimer(){
   outstandingSummaryTimer = setInterval(checkOutstandingSummaryAlert, ms);
 }
 restartOutstandingSummaryTimer();
-setInterval(()=>{ try{ processOverdueStrikes(); }catch(e){ console.warn('Overdue strike check failed', e); } try{ processSuspensionLifts(); }catch(e){ console.warn('Suspension lift check failed', e); } try{ checkExamReminders(); }catch(e){ console.warn('Exam reminder check failed', e); } checkScheduleAlerts(); checkStaffScheduleAlerts(); checkReminderAlerts(); checkNearOverdueAlerts(); checkFeedbackAlerts(); checkCheckoutReminderAlerts(); if(typeof updateCalendarFabAttention==='function') updateCalendarFabAttention(); }, 20000);
+setInterval(()=>{ try{ processOverdueStrikes(); }catch(e){ console.warn('Overdue strike check failed', e); } try{ processSuspensionLifts(); }catch(e){ console.warn('Suspension lift check failed', e); } try{ checkSuspensionHeadsUp(); }catch(e){ console.warn('Suspension heads-up failed', e); } try{ checkWeeklyReportNudge(); }catch(e){ console.warn('Weekly report nudge failed', e); } try{ checkExamReminders(); }catch(e){ console.warn('Exam reminder check failed', e); } checkScheduleAlerts(); checkStaffScheduleAlerts(); checkReminderAlerts(); checkNearOverdueAlerts(); checkFeedbackAlerts(); checkCheckoutReminderAlerts(); if(typeof updateCalendarFabAttention==='function') updateCalendarFabAttention(); }, 20000);
 
 /* ================= navigation ================= */
 const NAV = [
@@ -8357,6 +8358,7 @@ const NAV = [
     {id:'catalogue', label:'Catalogue', ico:'▥'},
     {id:'users', label:'Members', ico:'👥'},
     {id:'equipment', label:'Assets & Equipment', ico:'🧰'},
+    {id:'challenges', label:'Reading Challenges', ico:'🏆'},
   ]},
   {group:'Operations', items:[
     {id:'circulation', label:'Circulation', ico:'⇄'},
@@ -9058,6 +9060,7 @@ const PAGE_META = {
   circulation:['Circulation','Issue and return titles'],
   reservations:['Reservations','Holds placed on titles that are currently out'],
   memberProfile:['Member profile','Loans, history, fines and visits for this member'],
+  challenges:['Reading Challenges','Students read to a goal and climb the leaderboard'],
   reminders:['Reminder Log','Overdue loans awaiting a reminder'],
   register:['Register','Desk sign-ins and class period visits'],
   schedule:['Schedule','Weekly library timetable'],
@@ -9964,7 +9967,7 @@ function quickPickerHtml(id, placeholder){
     <div class="picked-card" id="qp_picked_${id}"></div>
   </div>`;
 }
-function bindQuickPicker(id, {items, formatSuggestion, formatPicked, onPick, onPickMany, multi=false}){
+function bindQuickPicker(id, {items, formatSuggestion, formatPicked, onPick, onPickMany, multi=false, nextFocus=null}){
   /* Keyboard: ArrowDown/ArrowUp move through the list, Enter takes the highlighted row — or the
      FIRST result when nothing was moved to (the first row is pre-highlighted so you can see it).
      multi:true adds checkboxes: tick boxes / Ctrl(Cmd)+click / Shift+click (range) / Shift+Arrow /
@@ -10004,7 +10007,7 @@ function bindQuickPicker(id, {items, formatSuggestion, formatPicked, onPick, onP
     const el = sugg.querySelector('.sugg-item[data-i="'+i+'"]'); if(el) el.scrollIntoView({block:'nearest'});
   }
   function toggleItem(it){ if(checked.has(it.id)) checked.delete(it.id); else checked.set(it.id, it); }
-  function commit(list){
+  function commit(list, userDriven){
     if(!list.length) return;
     selectedList = list; selected = list[0];
     closeSuggestions();
@@ -10014,8 +10017,14 @@ function bindQuickPicker(id, {items, formatSuggestion, formatPicked, onPick, onP
     picked.classList.add('show');
     if(list.length>1 && onPickMany) onPickMany(list);
     else if(onPick) list.forEach(x=>onPick(x));
+    // Typing flow: after a pick made by the user, the cursor moves on to the next box (programmatic picks,
+    // e.g. from the scan box, never move focus).
+    if(userDriven && nextFocus && isFinePointer()) setTimeout(()=>{
+      const root = (wrapEl && wrapEl.closest('.quick-modal')) || document;
+      const el = root.querySelector(nextFocus); if(el) el.focus({preventScroll:true});
+    }, 0);
   }
-  function pick(it){ commit([it]); }
+  function pick(it){ commit([it], true); }
   function search(){
     const q = input.value.trim().toLowerCase();
     if(!q){ closeSuggestions(); sugg.innerHTML=''; matches=[]; activeIndex=-1; return; }
@@ -10087,8 +10096,8 @@ function bindQuickPicker(id, {items, formatSuggestion, formatPicked, onPick, onP
     get value(){ return selected; },
     get values(){ return selectedList.slice(); },
     clear(){ selected=null; selectedList=[]; checked.clear(); input.value=''; picked.classList.remove('show'); },
-    pick(it){ pick(it); },
-    pickMany(list){ commit(list); }
+    pick(it){ commit([it], false); },
+    pickMany(list){ commit(list, false); }
   };
 }
 // Shared by every quickpick / searchselect suggestions panel: while a panel is open (detached
@@ -10107,6 +10116,11 @@ window.addEventListener('resize', repositionOpenSuggestionPanels);
 /* ================= AUTO-FOCUS THE MAIN ENTRY BOX =================
    Desktop / mouse devices only (on a phone or tablet, focusing a box pops the on-screen keyboard
    open before the person has even looked at the page). */
+/* After an issue/return/batch action the page re-renders; put the cursor back in the first box of that flow. */
+function refocusDesk(sel){
+  if(!isFinePointer()) return;
+  setTimeout(()=>{ const root = document.querySelector('.quick-modal') || document; const el = root.querySelector(sel); if(el) el.focus({preventScroll:true}); }, 90);
+}
 function isFinePointer(){ try{ return window.matchMedia('(pointer:fine)').matches; }catch(e){ return true; } }
 function scheduleAutoFocusMainEntry(){
   if(!isFinePointer()) return;
@@ -10383,6 +10397,14 @@ function GenericModule(cfg){
     bind(){
       const qEl = document.getElementById('q_'+cfg.key);
       const qClearEl = document.getElementById('qclear_'+cfg.key);
+      // Enter in the search box opens the first matching row's details (the same as double-clicking it).
+      if(qEl && cfg.onRowDblClick) qEl.addEventListener('keydown', e=>{
+        if(e.key!=='Enter' || e.isComposing) return;
+        const first = filteredRows()[0]; if(!first) return;
+        const js = cfg.onRowDblClick(first); if(!js) return;
+        e.preventDefault();
+        try{ new Function(js)(); }catch(err){ console.warn('Open first row failed', err); }
+      });
       const updateResultsOnly = ()=>{
         const el = document.getElementById('results_'+cfg.key);
         if(!el) return;
@@ -11119,10 +11141,30 @@ function printMultiSection(title, subtitle, sections, opts){
 }
 
 /* ================= comprehensive report generator ================= */
+/* ---- Term weeks: Week 1 is the Monday–Sunday week containing the term start date (Setup) ---- */
+function termMondayOf(d){ const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); return addDays(x, -((x.getDay()+6)%7)); }
+function termWeekNumber(date){
+  if(!date || !DB.setup.currentTermStart) return null;
+  const ts = parseAnyDate(DB.setup.currentTermStart); if(!ts) return null;
+  const n = Math.round((termMondayOf(date) - termMondayOf(ts)) / (7*86400000)) + 1;
+  return n >= 1 ? n : null;
+}
+/* "Week 5" for one week, "Weeks 3–7" for a span; '' when the term start isn't set or the dates fall outside the term. */
+function termWeekLabel(from, to){
+  if(!from || !to) return '';
+  let a = termWeekNumber(from), b = termWeekNumber(to);
+  if(b==null) return '';
+  if(a==null) a = 1;
+  const te = DB.setup.currentTermEnd ? parseAnyDate(DB.setup.currentTermEnd) : null;
+  if(te){ const last = termWeekNumber(te); if(last!=null && b>last) b = last; }
+  if(a>b) return '';
+  return a===b ? 'Week '+a : 'Weeks '+a+'–'+b;
+}
 function periodBounds(period){
   const now = new Date(); let from=null, to=null;
   if(period==='DAY'){ from=new Date(now); to=new Date(now); }
-  else if(period==='WEEK'){ from=new Date(now); from.setDate(now.getDate()-now.getDay()+1); to=addDays(from,6); }
+  else if(period==='WEEK'){ from=termMondayOf(now); to=addDays(from,6); }
+  else if(period==='LASTWEEK'){ from=addDays(termMondayOf(now),-7); to=addDays(from,6); }
   else if(period==='MONTH'){ from=new Date(now.getFullYear(), now.getMonth(), 1); to=new Date(now.getFullYear(), now.getMonth()+1, 0); }
   else if(period==='TERM'){ from = DB.setup.currentTermStart? parseAnyDate(DB.setup.currentTermStart) : null; to = DB.setup.currentTermEnd? parseAnyDate(DB.setup.currentTermEnd) : null; }
   else if(period==='SESSION'){ from = DB.setup.currentSessionStart? parseAnyDate(DB.setup.currentSessionStart) : null; to = DB.setup.currentSessionEnd? parseAnyDate(DB.setup.currentSessionEnd) : null; }
@@ -11197,6 +11239,8 @@ function openReportModal(){
           <select id="repPeriod">
             <option value="DAY">Today</option>
             <option value="WEEK">This week</option>
+            <option value="LASTWEEK">Last week</option>
+            <option value="WEEKS">Term week(s)…</option>
             <option value="MONTH">This month</option>
             <option value="TERM">Current term (${esc(DB.setup.currentTerm||'—')})</option>
             <option value="SESSION">Current session (${esc(DB.setup.currentSession||'—')})</option>
@@ -11228,6 +11272,14 @@ function openReportModal(){
     } else if(p==='TERM' || p==='SESSION'){
       const startKey = p==='TERM' ? 'currentTermStart':'currentSessionStart', endKey = p==='TERM'?'currentTermEnd':'currentSessionEnd';
       area.innerHTML = `<div class="field-row"><div class="field"><label>Start date</label><input id="repRangeStart" type="date" value="${esc(DB.setup[startKey]||'')}"></div><div class="field"><label>End date</label><input id="repRangeEnd" type="date" value="${esc(DB.setup[endKey]||'')}"></div></div>`;
+    } else if(p==='WEEKS'){
+      const cur = termWeekNumber(new Date()) || 1;
+      area.innerHTML = `<div class="field"><label>Term start date</label><input id="repWkStart" type="date" value="${esc(DB.setup.currentTermStart||'')}"></div>
+        <div class="field-row"><div class="field"><label>From week</label><input id="repWkFrom" type="number" min="1" max="40" value="${cur}"></div><div class="field"><label>To week</label><input id="repWkTo" type="number" min="1" max="40" value="${cur}"></div></div>
+        <div class="hint">Week 1 is the week containing the term start date. The same number in both boxes gives one week (e.g. Week 5); 3 to 7 gives Weeks 3–7.</div>`;
+    } else if(p==='WEEK'){
+      const wk = termWeekLabel(periodBounds('WEEK').from, periodBounds('WEEK').to);
+      area.innerHTML = wk ? `<div class="hint">This week is <strong>${esc(wk)}</strong> of the term.</div>` : `<div class="hint">Set the term start date in Setup (or use "Term week(s)…") and the report will be labelled by term week.</div>`;
     } else { area.innerHTML=''; }
   }
   renderExtra();
@@ -11244,14 +11296,24 @@ function openReportModal(){
       DB.setup[startKey] = $('#repRangeStart').value; DB.setup[endKey] = $('#repRangeEnd').value; saveDB(`Report ${p} range updated`);
       const b = periodBounds(p); from=b.from; to=b.to;
       label = (p==='TERM'?DB.setup.currentTerm:DB.setup.currentSession) + (from&&to? ` (${fmtDate(from)} – ${fmtDate(to)})`:'');
+    } else if(p==='WEEKS'){
+      DB.setup.currentTermStart = $('#repWkStart').value; saveDB('Term start date updated');
+      const ts = DB.setup.currentTermStart ? parseAnyDate(DB.setup.currentTermStart) : null;
+      if(!ts){ toast('Enter the term start date to report by term week'); return null; }
+      let a = Math.max(1, parseInt($('#repWkFrom').value,10)||1), b = Math.max(1, parseInt($('#repWkTo').value,10)||a);
+      if(b<a){ const x=a; a=b; b=x; }
+      const w1 = termMondayOf(ts); from = addDays(w1,(a-1)*7); to = addDays(w1,b*7-1);
+      label = (a===b ? 'Week '+a : 'Weeks '+a+'–'+b) + ` (${fmtDate(from)} – ${fmtDate(to)})`;
     } else {
       const b = periodBounds(p); from=b.from; to=b.to;
-      label = {DAY:'Today', WEEK:'This week', MONTH:'This month'}[p] + ` (${fmtDate(from)} – ${fmtDate(to)})`;
+      label = {DAY:'Today', WEEK:'This week', LASTWEEK:'Last week', MONTH:'This month'}[p] + ` (${fmtDate(from)} – ${fmtDate(to)})`;
     }
+    // Every report carries the term week(s) it covers, e.g. "Week 5 · This week (…)" or "Weeks 3–7 · …"
+    if(p!=='WEEKS'){ const wk = termWeekLabel(from, to); if(wk) label = wk+' · '+label; }
     return {from, to, label};
   };
-  $('#mGen').onclick = ()=>{ const r = resolvePeriod(); close(); generateReport(r.label, r.from, r.to); };
-  $('#mSkipList').onclick = ()=>{ const r = resolvePeriod(); close(); generateSkipListReport(r.label, r.from, r.to); };
+  $('#mGen').onclick = ()=>{ const r = resolvePeriod(); if(!r) return; close(); generateReport(r.label, r.from, r.to); };
+  $('#mSkipList').onclick = ()=>{ const r = resolvePeriod(); if(!r) return; close(); generateSkipListReport(r.label, r.from, r.to); };
   
   // ✅ Set up focus management
   const modalElement = document.querySelector('.modal');
@@ -11320,6 +11382,7 @@ function generateSkipListReport(periodLabel, from, to){
   printMultiSection('Library Skip List', periodLabel, secs, {orientation:'landscape'});
 }
 function generateReport(periodLabel, from, to){
+  try{ processSuspensionLifts(); }catch(e){}   // reinstate anyone whose suspension period has been served before reporting
   const visits = DB.registerLog.filter(r=> inRange(r.date, from, to));
   const issued = DB.circulation.filter(t=> inRange(t.dateBorrowed, from, to));
   const returned = DB.circulation.filter(t=> t.returnDate && inRange(t.returnDate, from, to));
@@ -11338,6 +11401,11 @@ function generateReport(periodLabel, from, to){
   const absencesInRange = (DB.schoolAbsences||[]).filter(a=> inRange(a.dateKey, from, to));
   const closedInRange = closedDaysInRange(from, to);
   const closedDayCount = closedInRange.reduce((n,c)=>n+c.days,0);
+  const fromKey = from ? dateToKey(from) : '', toKey = to ? dateToKey(to) : '9999-12-31';
+  const suspLog = (DB.suspensionLog||[]).filter(e=> e.start<=toKey && (e.status==='ACTIVE' || (e.liftedOn||e.endDate||e.start)>=fromKey));
+  const suspStarted = suspLog.filter(e=> e.start>=fromKey && e.start<=toKey).length;
+  const suspLifted = suspLog.filter(e=> e.status==='LIFTED' && e.liftedOn>=fromKey && e.liftedOn<=toKey).length;
+  const suspendedNow = DB.users.filter(x=>x.status==='SUSPENDED').length;
 
   printMultiSection('Comprehensive Library Report', periodLabel, [
     { heading:'Overview', kpis:[
@@ -11351,6 +11419,9 @@ function generateReport(periodLabel, from, to){
       {label:'Currently overdue', value: overdueNow.length},
       {label:'Late check-ins', value: visits.filter(isLateEntry).length},
       {label:'Discipline entries', value: discipline.length},
+      {label:'Suspensions started', value: suspStarted},
+      {label:'Access reinstated', value: suspLifted},
+      {label:'Currently suspended', value: suspendedNow},
       {label:'Reminders sent', value: reminders.length},
       {label:'Library skips (unexplained)', value: skipUnexplained},
       {label:'Library skips (excused)', value: skipRecs.length - skipUnexplained},
@@ -11375,6 +11446,13 @@ function generateReport(periodLabel, from, to){
       {label:'Date', get:r=>fmtDate(r.date)}, {label:'Name', get:r=>r.name}, {label:'Class', get:r=>r.cls},
       {label:'Offense', get:r=>r.offense==='OTHER'?r.offenseOther:r.offense}, {label:'Consequence', get:r=>r.consequence==='OTHER'?r.consequenceOther:r.consequence},
     ], rows: discipline },
+    { heading:'Suspensions & access reinstated', columns:[
+      {label:'Member', get:r=>r.userName}, {label:'Class', get:r=>r.cls}, {label:'Reason', get:r=>r.offense||r.detail||r.consequence||''},
+      {label:'Suspended from', get:r=>fmtDate(r.start)},
+      {label:'Reinstated on / due', get:r=>r.status==='LIFTED' ? fmtDate(r.liftedOn) : (r.endDate ? fmtDate(r.endDate)+' (due)' : 'When lifted by staff')},
+      {label:'Status', get:r=>r.status==='LIFTED' ? 'REINSTATED' : 'SUSPENDED'},
+      {label:'How', get:r=>r.status==='LIFTED' ? (r.liftedBy||'') : ''},
+    ], rows: suspLog },
     ...skipReportSections(skipRecs, {note: skipTrackingNote(skipFrom) || undefined}),
     absenceReportSection(absencesInRange, true),
     closedDaysReportSection(closedInRange),
@@ -12942,6 +13020,7 @@ function pageHome(){
     ${qlink(navIcon('analytics','◔'),'Analytics', 'Trends & reports','analytics')}
     ${qlink(navIcon('schedule','▦'),'Schedule', 'Weekly timetable','schedule')}
     ${qlink(navIcon('equipment','🧰'),'Assets & Equipment', 'Non-book inventory','equipment')}
+    ${qlink(navIcon('challenges','🏆'),'Reading Challenges', (DB.challenges||[]).filter(c=>challengeStatus(c)==='ACTIVE').length+' running','challenges')}
     ${qlink(navIcon('reservations','🔖'),'Reservations', DB.reservations.filter(r=>r.status==='READY').length+' ready for pickup','reservations')}
     ${qlink(navIcon('setup','⚙'),'Setup', isAdmin()? 'Configure the system':'Admin only','setup')}
     ${qlink(navIcon('settings','◐'),'Personalization', 'Appearance & fonts','settings')}
@@ -13290,6 +13369,7 @@ function analyticsRange(){
     const ds = [...DB.circulation.map(x=>dm(x.dateBorrowed)), ...DB.registerLog.map(x=>dm(x.date))].filter(Boolean);
     from = ds.length ? new Date(Math.min(...ds)) : addDays(today,-29); to = today; label = 'All time ('+fd(from)+' – '+fd(to)+')';
   }
+  { const wk = termWeekLabel(from, to); if(wk) label = wk+' · '+label; }
   if(p.mode==='CUSTOM' || p.mode==='ALL'){
     const span = daysBetween(from,to)+1;
     unit = span<=1 ? 'hour' : span<=45 ? 'day' : span<=200 ? 'week' : 'month';
@@ -13344,13 +13424,100 @@ function analyticsModel(){
   const lateV = sum(vLate), retN = sum(lRet), retLate = sum(rLate);
   const pct = (a,b)=> b ? Math.round(a/b*100)+'%' : '—';
   const overdueNow = DB.circulation.filter(x=>txnStatus(x)==='OVERDUE').length;
+  // Previous period of the same length (the previous calendar month for Monthly), for the change on each figure
+  let prevCounts = null, prevLabel = '';
+  if(analyticsPeriod.mode!=='ALL'){
+    let pf, pt;
+    if(analyticsPeriod.mode==='MONTH'){ pf = new Date(r.from.getFullYear(), r.from.getMonth()-1, 1); pt = new Date(r.from.getFullYear(), r.from.getMonth(), 0); }
+    else { const span = daysBetween(r.from, r.to)+1; pt = addDays(r.from,-1); pf = addDays(pt, -(span-1)); }
+    prevCounts = analyticsCounts(pf, pt);
+    prevLabel = pf.toLocaleDateString('en-GB',{day:'numeric',month:'short'})+' – '+pt.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+  }
+  const curNums = [visits.length, new Set(visits.map(x=>x.id||x.name)).size, lateV, loans.length, retN, retLate, null];
+  const prevNums = prevCounts ? [prevCounts.visits, prevCounts.unique, prevCounts.late, prevCounts.loans, prevCounts.returns, prevCounts.retLate, null] : curNums.map(()=>null);
+  const lowerIsBetter = [false,false,true,false,false,true,false];
+  const kpiPrev = prevNums.map(v=> v==null ? '' : String(v));
+  const kpiDelta = curNums.map((c,i)=>{
+    const pv = prevNums[i]; if(c==null || pv==null) return null;
+    const d = c - pv; if(d===0) return {text:'■ same as previous', tone:'flat'};
+    const good = lowerIsBetter[i] ? d<0 : d>0;
+    return {text:(d>0?'▲ ':'▼ ')+Math.abs(d)+' vs previous', tone: good?'good':'bad'};
+  });
   const kpis = [
     ['Visits', visits.length], ['Unique visitors', new Set(visits.map(x=>x.id||x.name)).size],
     ['Late check-ins', lateV+' ('+pct(lateV,visits.length)+')'],
     ['Loans issued', loans.length], ['Returns', retN], ['Returned late', retLate+' ('+pct(retLate,retN)+')'],
     ['Overdue now', overdueNow],
   ];
-  return _anCache = {r, loans, visits, vb, lb, vCount, vUniq, vLate, lIssued, lRet, rLate, lateByClass, wd, wdNames, wdN, hr, purposes, topB, topT, ever, loansByClass, kpis, pct};
+  return _anCache = {kpiPrev, kpiDelta, prevLabel, r, loans, visits, vb, lb, vCount, vUniq, vLate, lIssued, lRet, rLate, lateByClass, wd, wdNames, wdN, hr, purposes, topB, topT, ever, loansByClass, kpis, pct};
+}
+function analyticsCounts(a, b){
+  const dm = v=>{ const d = parseAnyDate(v); return d ? analyticsMidnight(d) : null; };
+  const inR = d=> d && d>=a && d<=b;
+  const vis = DB.registerLog.filter(x=>inR(dm(x.date)));
+  const lo = DB.circulation.filter(x=>inR(dm(x.dateBorrowed)));
+  const rt = DB.circulation.filter(x=>x.returnDate && inR(dm(x.returnDate)));
+  return {visits:vis.length, unique:new Set(vis.map(x=>x.id||x.name)).size, late:vis.filter(isLateEntry).length, loans:lo.length, returns:rt.length,
+    retLate: rt.filter(x=>{ const d = dm(x.dueDate), q = dm(x.returnDate); return d && q && q>d; }).length};
+}
+/* One page per class for teachers: who borrowed, who hasn't, visits, late check-ins and anything overdue. */
+function openClassSummaryModal(){
+  const classes = sortedClasses();
+  $('#modalRoot').innerHTML = `<div class="modal-backdrop" id="mb"><div class="modal">
+    <div class="modal-head"><h3>Class summary for teachers</h3><button id="mClose" aria-label="Close">✕</button></div>
+    <div class="modal-body"><div class="field"><label>Class</label><select id="csClass"><option value="__ALL__">All classes</option>${classes.map(c=>`<option>${esc(c)}</option>`).join('')}</select></div>
+    <div class="hint">Uses the period chosen on the Analytics page: <strong>${esc(analyticsRange().label)}</strong>.</div></div>
+    <div class="modal-foot"><button class="btn secondary" id="mCancel">Cancel</button><button class="btn" id="mGen">Print summary</button></div></div></div>`;
+  const close = ()=>{ restoreFocusFromModal(); $('#modalRoot').innerHTML=''; };
+  $('#mClose').onclick = close; $('#mCancel').onclick = close;
+  $('#mb').addEventListener('click', e=>{ if(e.target.id==='mb') close(); });
+  $('#mGen').onclick = ()=>{ const c = $('#csClass').value; close(); printClassSummary(c==='__ALL__' ? classes : [c]); };
+  setFocusToModal(document.querySelector('.modal'), '#csClass');
+}
+function printClassSummary(classes){
+  _anCache = null;
+  const m = analyticsModel(), sections = [];
+  classes.forEach(cls=>{
+    const members = DB.users.filter(u=>(u.cls||'')===cls);
+    if(!members.length) return;
+    const ct = DB.setup.classTeachers && DB.setup.classTeachers[cls];
+    const teacher = ct && ct.staffId ? (DB.users.find(x=>x.id===ct.staffId)||{}).name : '';
+    const rows = members.map(u=>{
+      const loans = m.loans.filter(x=>x.userId===u.id).length;
+      const vis = m.visits.filter(x=>x.id===u.id);
+      const overdue = DB.circulation.filter(x=>x.userId===u.id && txnStatus(x)==='OVERDUE').length;
+      return {name:u.name, id:u.id, loans, visits:vis.length, late:vis.filter(isLateEntry).length, overdue, status:u.status};
+    }).sort((a,b)=>b.overdue-a.overdue || a.loans-b.loans || a.name.localeCompare(b.name));
+    const borrowed = rows.filter(r=>r.loans>0).length;
+    sections.push({heading:`${cls}${teacher? ' — class teacher: '+teacher : ''}`, kpis:[
+      {label:'Members', value:rows.length}, {label:'Borrowed in period', value:borrowed}, {label:'Not borrowed', value:rows.length-borrowed},
+      {label:'Library visits', value:rows.reduce((n,r)=>n+r.visits,0)}, {label:'Late check-ins', value:rows.reduce((n,r)=>n+r.late,0)},
+      {label:'Overdue now', value:rows.reduce((n,r)=>n+r.overdue,0)}]});
+    sections.push({heading:`${cls} — members`, columns:[
+      {label:'Name', get:r=>r.name}, {label:'ID', get:r=>r.id}, {label:'Loans', get:r=>r.loans}, {label:'Visits', get:r=>r.visits},
+      {label:'Late', get:r=>r.late}, {label:'Overdue now', get:r=>r.overdue}, {label:'Status', get:r=>r.status}], rows});
+  });
+  if(!sections.length){ toast('No members found for that selection'); return; }
+  printMultiSection('Class summary', m.r.label, sections);
+}
+/* Fines ledger for the chosen Analytics period: every loan that carried a fine, what was charged, collected,
+   waived and is still owed. A fine is placed in the period it stopped growing (return date), or today while
+   the book is still out. Payment dates are not recorded by the app, so only amounts are shown. */
+function printFinesLedger(){
+  if(!DB.setup.fineEnabled){ toast('Fines are switched off in Setup'); return; }
+  _anCache = null;
+  const r = analyticsModel().r;
+  const dm = v=>{ const d = parseAnyDate(v); return d ? analyticsMidnight(d) : null; };
+  const rows = DB.circulation.map(t=>({t, f:fineStatus(t)})).filter(x=>x.f.amount>0).filter(x=>{ const d = dm(x.t.returnDate || new Date()); return d && d>=r.from && d<=r.to; })
+    .map(x=>({name:x.t.name, cls:x.t.cls, title:x.t.title, due:x.t.dueDate, ret:x.t.returnDate, days:fineForTxn(x.t).days, amount:x.f.amount, paid:x.f.paidAmount, out:x.f.outstanding, label:x.f.label}))
+    .sort((a,b)=>b.out-a.out || b.amount-a.amount);
+  if(!rows.length){ toast('No fines in this period'); return; }
+  const sum = k=> rows.reduce((n,x)=>n+x[k],0), waived = rows.filter(x=>x.label==='Waived').reduce((n,x)=>n+(x.amount-x.paid),0);
+  printMultiSection('Fines ledger', r.label, [
+    {heading:'Summary', kpis:[{label:'Fines charged', value:fmtCurrency(sum('amount'))},{label:'Collected', value:fmtCurrency(sum('paid'))},{label:'Waived', value:fmtCurrency(waived)},{label:'Still owed', value:fmtCurrency(sum('out'))},{label:'Loans with fines', value:rows.length}]},
+    {heading:'Fines by loan', columns:[{label:'Member',get:x=>x.name},{label:'Class',get:x=>x.cls},{label:'Title',get:x=>x.title},{label:'Due',get:x=>fmtDate(x.due)},
+      {label:'Returned',get:x=>x.ret?fmtDate(x.ret):'NOT RETURNED'},{label:'Days late',get:x=>x.days},{label:'Fine',get:x=>fmtCurrency(x.amount)},{label:'Paid',get:x=>fmtCurrency(x.paid)},{label:'Owed',get:x=>fmtCurrency(x.out)},{label:'Status',get:x=>x.label}], rows},
+  ], {orientation:'landscape'});
 }
 function setAnalyticsPeriod(mode){
   if(mode==='CUSTOM'){ const r = analyticsRange(); analyticsPeriod.from = analyticsISO(r.from); analyticsPeriod.to = analyticsISO(r.to); }
@@ -13393,6 +13560,7 @@ const ANALYTICS_CHARTS = [
   {id:'chAnMonthly', heading:'Circulation over time'},
   {id:'chLateClass', heading:'Late check-ins by class'},
   {id:'chClassReach', heading:'Class reach'},
+  {id:'chLeaderboard', heading:'Class reading leaderboard'},
   {id:'chWeekday', heading:'Busiest weekday'},
   {id:'chHour', heading:'Busiest hour'},
   {id:'chPurpose', heading:'Register visit purpose'},
@@ -13415,13 +13583,16 @@ function pageAnalytics(){
   <div class="panel-head panel-head-row" style="margin-bottom:14px">
     <div></div>
     <div class="panel-head-actions">
+      <button class="btn secondary small" onclick="openClassSummaryModal()">🖨 Class summary</button>
+      ${DB.setup.fineEnabled ? `<button class="btn secondary small" onclick="printFinesLedger()">🖨 Fines ledger</button>` : ''}
       <button class="btn secondary small" onclick="printAnalyticsReport()">🖨 Print</button>
       <button class="btn secondary small" onclick="exportAnalyticsAll()">⭳ Export</button>
     </div>
   </div>
   ${analyticsPeriodBarHtml(m.r)}
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px">
-    ${m.kpis.map(k=>`<div class="card" style="padding:10px 12px"><div class="hint">${esc(k[0])}</div><div style="font-size:20px;font-weight:700">${esc(String(k[1]))}</div></div>`).join('')}
+    ${m.kpis.map((k,i)=>{ const d = m.kpiDelta[i]; const col = !d ? '' : d.tone==='good' ? 'var(--forest)' : d.tone==='bad' ? 'var(--terracotta)' : 'var(--muted)';
+      return `<div class="card" style="padding:10px 12px"><div class="hint">${esc(k[0])}</div><div style="font-size:20px;font-weight:700">${esc(String(k[1]))}</div>${d?`<div style="font-size:11px;color:${col}">${esc(d.text)}</div>`:''}</div>`; }).join('')}
   </div>
   <div class="grid two-col">
     <div class="card panel">
@@ -13580,6 +13751,8 @@ function analyticsChartDataSections(){
       {label:'Class / Designation',get:r=>r.cls},{label:'Members',get:r=>r.members},{label:'Loans',get:r=>r.loans},
       {label:'Borrowed',get:r=>r.borrowed},{label:'Not borrowed',get:r=>r.never},{label:'Reach %',get:r=>r.pct+'%'},
     ], rows: reach },
+    { heading:'Class reading leaderboard', columns:[{label:'Rank',get:r=>r.rank},{label:'Class',get:r=>r.cls},{label:'Members',get:r=>r.members},{label:'Loans',get:r=>r.loans},{label:'Avg loans / member',get:r=>r.avg},{label:'Readers',get:r=>r.borrowed}],
+      rows: classLeaderboardRows() },
     { heading:'Busiest weekday', columns:[{label:'Day',get:r=>r[0]},{label:'Visits',get:r=>r[1]}],
       rows: m.wdNames.slice(0,m.wdN).map((d,i)=>[d, m.wd[i]]) },
     { heading:'Busiest hour', columns:[{label:'Hour',get:r=>r[0]},{label:'Visits',get:r=>r[1]}],
@@ -13602,6 +13775,11 @@ function classReachRows(){
       pct: members.length ? Math.round(borrowed/members.length*100) : 0};
   }).filter(Boolean).sort((a,b)=> b.never - a.never);
 }
+/* Average loans per member by class in the chosen period — fair across big and small classes. */
+function classLeaderboardRows(){
+  return classReachRows().filter(r=>r.members>0).map(r=>({...r, avg:Math.round(r.loans/r.members*10)/10}))
+    .sort((a,b)=>b.avg-a.avg || b.loans-a.loans).slice(0,10).map((r,i)=>({...r, rank:i+1}));
+}
 /* Print / export sections: KPIs, top lists, every chart paired with its table (the print and the
    PDF export embed the chart image; CSV/Excel keep the table), skip list and overdue detail. */
 function analyticsAllSections(){
@@ -13614,7 +13792,7 @@ function analyticsAllSections(){
     return chart ? {...sec, image: chart.toBase64Image()} : sec;
   });
   return { m, sections: [
-    { heading:'Summary — '+m.r.label, columns:[{label:'Measure',get:r=>r[0]},{label:'Value',get:r=>r[1]}], rows: m.kpis },
+    { heading:'Summary — '+m.r.label, columns:[{label:'Measure',get:r=>r[0]},{label:'This period',get:r=>r[1]},{label:'Previous period'+(m.prevLabel?' ('+m.prevLabel+')':''),get:r=>r[2]||'—'}], rows: m.kpis.map((k,i)=>[k[0],k[1],m.kpiPrev[i]]) },
     { heading:'Top 5 borrowers', columns:[{label:'Name',get:r=>r[0]},{label:'Class / Designation',get:r=>r[1].cls},{label:'Books borrowed',get:r=>r[1].count}], rows: m.topB },
     { heading:'Top 5 borrowed titles', columns:[{label:'Title',get:r=>r[0]},{label:'Times borrowed',get:r=>r[1]}], rows: m.topT },
     ...charts,
@@ -13664,6 +13842,9 @@ function drawAnalyticsCharts(){
     {label:'Borrowed in period', data:reach.map(e=>e.borrowed), backgroundColor:G},
     {label:'Not borrowed', data:reach.map(e=>e.never), backgroundColor:R}]},
     options:{indexAxis:'y', scales:{x:{stacked:true}, y:{stacked:true}}, plugins:leg}});
+  const lb2 = classLeaderboardRows();
+  makeChart('chLeaderboard',{type:'bar', data:{labels:lb2.map(e=>e.cls), datasets:[{label:'Avg loans per member', data:lb2.map(e=>e.avg), backgroundColor:D}]},
+    options:{indexAxis:'y', plugins:noLeg}});
   makeChart('chWeekday',{type:'bar', data:{labels:m.wdNames.slice(0,m.wdN), datasets:[{data:m.wd.slice(0,m.wdN), backgroundColor:G}]},
     options:{scales:{y:{beginAtZero:true, ticks:{precision:0}}}, plugins:noLeg}});
   makeChart('chHour',{type:'bar', data:{labels:m.hr.map((n,i)=>{ const h=i+6; return (h%12||12)+(h<12?'am':'pm'); }), datasets:[{data:m.hr, backgroundColor:B}]},
@@ -13722,6 +13903,8 @@ function pageCatalogue(){
       {key:'incomplete-first', label:'Missing details first', compare:(a,b)=> catalogueBlankFieldCount(b)-catalogueBlankFieldCount(a) || (a.acc||'').localeCompare(b.acc||'')},
     ],
     extraActions:[
+      {label:'📋 Stock-take', alwaysShow:true, onClick:()=> openStockTakeModal()},
+      {label:'🆕 New arrivals list', alwaysShow:true, onClick:()=> printNewArrivals()},
       {label:'🪪 Catalogue cards', alwaysShow:true, onClick:()=> openAllBookCardsModal()},
       {label:'🏷 Print codes only', alwaysShow:true, onClick:()=> openAllBookCodesModal()},
       {label:'📍 Reassign shelf (selected)', onClick:()=> bulkReassignShelf()},
@@ -16072,7 +16255,7 @@ function pageCirculation(){
       <div class="field"><label>Member ID</label>${quickPickerHtml('issueUser','Type a member ID, e.g. ACL-045')}</div>
       <div class="field"><label>Accession No.</label>${quickPickerHtml('issueBook','Type an accession no., e.g. ACC-512')}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn" onclick="issueBook()">Issue title</button>
+        <button class="btn" data-act="issue" onclick="issueBook()">Issue title</button>
         <button class="btn secondary" onclick="addIssueToStaging()" title="Add to a batch of titles for this member">+ Add to batch</button>
         <button class="btn secondary" onclick="openScanModal('issue')" title="Scan a barcode">📷 Scan</button>
       </div>
@@ -16083,7 +16266,7 @@ function pageCirculation(){
       <div class="field"><label>Active loan</label>${quickPickerHtml('returnTrx','Type member ID or accession no.')}</div>
       <div class="field"><label>Returned condition</label><select id="returnCondition">${(DB.setup.conditions||['GOOD','FAIR','DAMAGED','MISSING']).map(c=>`<option>${esc(c)}</option>`).join('')}</select></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn" onclick="returnBook()">Mark as returned</button>
+        <button class="btn" data-act="return" onclick="returnBook()">Mark as returned</button>
         <button class="btn secondary" onclick="addReturnToStaging()" title="Add to a batch of loans to return together">+ Add to batch</button>
         <button class="btn secondary" onclick="openScanModal('return')" title="Scan a barcode">📷 Scan</button>
       </div>
@@ -16176,11 +16359,13 @@ function bindCirculationPickers(){
   if(!isStaff()) return; // pageCirculation() itself is gated on isStaff(), not isAdmin() — keep these in sync or the Member ID / Accession No. inputs silently do nothing for STAFF accounts
   const userItems = DB.users.filter(u=>u.eligibility==='YES'&&u.status==='ACTIVE').map(u=>({id:u.id, label:u.name+' — '+u.cls}));
   issuePicker = bindQuickPicker('issueUser', {
+    nextFocus:'#qp_input_issueBook',
     items:userItems,
     formatPicked: it=>`<strong>${esc(it.id)}</strong> — ${esc(it.label)}`,
   });
   const bookItems = DB.catalogue.filter(b=>b.available==='AVAILABLE').map(b=>({id:b.acc, label:b.title}));
   const bookPicker2 = bindQuickPicker('issueBook', {
+    nextFocus:'[data-act="issue"]', // Enter on the focused Issue button issues straight away
     multi:true, // tick several titles (checkbox / Ctrl+click) to issue or stage them together
     items:bookItems,
     formatPicked: it=>`<strong>${esc(it.id)}</strong> — ${esc(it.label)}`,
@@ -16190,6 +16375,7 @@ function bindCirculationPickers(){
   const active = DB.circulation.map(x=>({...x,status:txnStatus(x)})).filter(x=>x.status!=='RETURNED');
   const trxItems = active.map(x=>({id:x.trxId, label:`${x.acc} — ${x.title} (${x.name})`, acc:x.acc}));
   returnPicker = bindQuickPicker('returnTrx', {
+    nextFocus:'[data-act="return"]',
     multi:true, // tick several loans to return them together
     items:trxItems,
     formatPicked: it=>`<strong>${esc(it.id.split('-').slice(0,1))}</strong> ${esc(it.label)}`,
@@ -16540,10 +16726,16 @@ function deleteTransaction(trxId){
    eligibility explicitly set to NO, all block new loans. Register check-in is blocked only for
    an INACTIVE member (a suspended member may still legitimately be in the library, just unable
    to borrow) — "deactivated" is the same state as INACTIVE in this data model. */
-function memberBorrowBlockReason(user){
+function memberBorrowBlockReason(user, _again){
   if(!user) return 'Member not found';
   const status = String(user.status||'').toUpperCase();
   if(status==='SUSPENDED'){
+    // Suspension period already served? Reinstate right now instead of waiting for the next timer tick.
+    const open = activeSuspensions(user.id);
+    if(!_again && open.length && open.every(e=> e.endDate && e.endDate<=todayISO())){
+      try{ processSuspensionLifts(); }catch(e){}
+      return memberBorrowBlockReason(user, true);
+    }
     const ends = activeSuspensions(user.id).map(e=>e.endDate);
     const until = ends.length && ends.every(d=>d) ? ` until ${fmtDate(ends.sort().slice(-1)[0])}` : '';
     return `${user.name} is SUSPENDED${until} and cannot borrow items`;
@@ -16661,7 +16853,7 @@ function issueBook(){
     // Also explicitly clear both fields — rebinding alone leaves the just-picked member/title
     // sitting in the input, since the modal's HTML (unlike the Circulation page) isn't rebuilt
     // by render(), only rebound.
-    setTimeout(()=>{ bindCirculationPickers(); issuePicker && issuePicker.clear(); window.__issueBookPicker && window.__issueBookPicker.clear(); }, 0);
+    setTimeout(()=>{ bindCirculationPickers(); issuePicker && issuePicker.clear(); window.__issueBookPicker && window.__issueBookPicker.clear(); refocusDesk('#qp_input_issueUser'); }, 0);
     toast(`${book.title} issued to ${user.name} — due ${fmtDate(trx.dueDate)}`);
   });
 }
@@ -16678,7 +16870,7 @@ function issueManyBooks(userPick, picks){
     let n = 0;
     take.forEach(b=>{ if(user.borrowed < user.maxAllowed){ doIssueOne(user, b, {quiet:true}); n++; } });
     saveDB(`${n} item(s) issued to ${user.name}`); render();
-    setTimeout(()=>{ bindCirculationPickers(); issuePicker && issuePicker.clear(); window.__issueBookPicker && window.__issueBookPicker.clear(); }, 0);
+    setTimeout(()=>{ bindCirculationPickers(); issuePicker && issuePicker.clear(); window.__issueBookPicker && window.__issueBookPicker.clear(); refocusDesk('#qp_input_issueUser'); }, 0);
     toast(`${n} item(s) issued to ${user.name}${left? ` — ${left} not issued (borrowing limit reached)`:''}`);
   });
 }
@@ -16739,7 +16931,7 @@ function issueStagedBooks(){
   // QUICK ACTION MODAL FIX: Refresh the modal pickers and staging area (don't wait for manual close/reopen)
   // Clear the member field too — the batch for this member is done, so leaving their ID sitting
   // in the input (rebinding alone doesn't clear it) would make the next issue look pre-picked.
-  setTimeout(()=>{ bindCirculationPickers(); issuePicker && issuePicker.clear(); renderIssueStaging(); renderReturnStaging(); }, 0);
+  setTimeout(()=>{ bindCirculationPickers(); issuePicker && issuePicker.clear(); renderIssueStaging(); renderReturnStaging(); refocusDesk('#qp_input_issueUser'); }, 0);
   toast(`${issued} item(s) issued to ${user.name}`);
 }
 /* ---- Suspensions: how long they last, the record of each, and automatic lifting ----
@@ -16817,13 +17009,261 @@ function processSuspensionLifts(){
     pushNotification({type:'info', title:`${lines.length} suspension${lines.length>1?'s':''} lifted`, body:`${lines.slice(0,4).join(', ')}${lines.length>4?` +${lines.length-4} more`:''} can borrow again`, route:'members'});
   } else saveDB('Suspension records updated');
 }
+/* Heads-up bell notices (staff sessions): a suspension that ends within 2 days, and a member one overdue
+   strike away from a rule that suspends borrowing. Each is raised once. */
+/* Friday to Sunday, once a week: a bell reminder to produce the weekly report (staff sessions). */
+function checkWeeklyReportNudge(){
+  if(!SESSION || !DB || !DB.setup) return;
+  if(typeof isStaff==='function' && !isStaff()) return;
+  const dow = new Date().getDay();
+  if(!(dow===5 || dow===6 || dow===0)) return;
+  const key = analyticsISO(termMondayOf(new Date()));
+  if(DB.setup.reportNudgeWeek===key) return;
+  DB.setup.reportNudgeWeek = key;
+  const wk = termWeekLabel(termMondayOf(new Date()), addDays(termMondayOf(new Date()),6));
+  pushNotification({type:'summary', title:'Weekly report is due', body:(wk? wk+': ' : '')+'generate this week\'s comprehensive report from the Dashboard (Period → This week)', route:'dashboard'});
+}
+function checkSuspensionHeadsUp(){
+  if(!SESSION || !DB || !Array.isArray(DB.suspensionLog) || !Array.isArray(DB.users)) return;
+  if(typeof isStaff==='function' && !isStaff()) return;
+  const today = todayISO(), soon = dateToKey(addDays(new Date(), 2)), notes = [];
+  DB.suspensionLog.forEach(e=>{
+    if(e.status==='ACTIVE' && e.endDate && e.endDate>today && e.endDate<=soon && !e.endWarned){
+      e.endWarned = true; notes.push({type:'info', title:'Suspension ending soon', body:`${e.userName} can borrow again on ${fmtDate(e.endDate)}`, route:'members'});
+    }
+  });
+  const rules = (DB.setup.overdueConsequences||[]).filter(r=>r.suspend && +r.count>0);
+  if(rules.length) DB.users.forEach(u=>{
+    if(String(u.status||'').toUpperCase()!=='ACTIVE') return;
+    const st = +u.strike||0;
+    const next = rules.filter(r=>+r.count>st).sort((a,b)=>a.count-b.count)[0];
+    if(next && +next.count-st===1 && u.strikeWarnedAt!==st){
+      u.strikeWarnedAt = st; notes.push({type:'overdue', title:'One strike from suspension', body:`${u.name} has ${st} strike(s) — one more triggers: ${next.consequence||'suspension'}`, route:'members'});
+    }
+  });
+  notes.forEach(n=>pushNotification(n));
+}
+/* Admin: reinstate a member before their suspension period is up. A reason is required and is kept in the
+   suspension record, the activity log and the Register. */
+function endSuspensionEarly(userId){
+  if(!isAdmin()) return requireAdmin('end a suspension early');
+  const user = DB.users.find(u=>u.id===userId); if(!user) return;
+  if(!activeSuspensions(userId).length){ toast('No active suspension to end'); return; }
+  promptModal(`Reinstate ${user.name}'s borrowing access now?\nGive the reason — it is kept in the suspension record and the Register.`, reason=>{
+    const why = String(reason||'').trim(); if(!why) return;
+    const today = todayISO();
+    activeSuspensions(userId).forEach(e=>{ e.status='LIFTED'; e.liftedOn=today; e.liftedBy='Ended early by '+(actorName()||'staff')+' — '+why; });
+    if(String(user.status||'').toUpperCase()==='SUSPENDED') user.status='ACTIVE';
+    if(String(user.eligibility||'').toUpperCase()==='NO') user.eligibility='YES';
+    touchMemberStatusDate(user);
+    DB.registerLog.unshift({entryId:uid('CSQ'), source:'DESK', date:today, timeIn:'', timeOut:'', period:'', id:user.id, name:user.name, category:user.category, cls:user.cls,
+      purpose:'CIRCULATION', conduct:'NONE', action:'NONE', borrow:'NO', verifiedBy:actorName()||'Staff', note:'Suspension ended early — '+why, offense:'', offenseOther:'', consequence:'', consequenceOther:''});
+    logActivity('members','suspension-lifted',`Suspension ended early for ${user.name} (${user.id}): ${why}`);
+    saveDB('Suspension ended early'); render(); toast(`${user.name} can borrow again`);
+    if(typeof openMemberProfileModal==='function') openMemberProfileModal(userId);
+  }, {title:'End suspension early', placeholder:'Reason (required)', confirmLabel:'Reinstate now'});
+}
+/* ================= READING CHALLENGES (students only) =================
+   Staff set a goal (e.g. 5 books) for a date window, optionally for chosen classes only. A student's count is the
+   number of DIFFERENT titles they returned inside the window (a lost/missing book doesn't count, and borrowing the
+   same title twice counts once), so it is worked out from the loan records — nobody has to tick anything. */
+function challengeStatus(ch){ const t = todayISO(); return t < ch.start ? 'UPCOMING' : (t > ch.end ? 'ENDED' : 'ACTIVE'); }
+function challengeStandings(ch){
+  const classes = ch.classes || [];
+  const students = DB.users.filter(u=> u.category==='STUDENT' && String(u.status||'').toUpperCase()!=='INACTIVE' && (!classes.length || classes.includes(u.cls)));
+  const titles = {};
+  DB.circulation.forEach(t=>{
+    if(!t.returnDate || txnStatus(t)==='MISSING') return;
+    const d = parseAnyDate(t.returnDate); if(!d) return;
+    const k = dateToKey(d); if(k < ch.start || k > ch.end) return;
+    (titles[t.userId] = titles[t.userId] || new Set()).add(String(t.title||t.acc).toUpperCase());
+  });
+  const rows = students.map(u=>({id:u.id, name:u.name, cls:u.cls||'', n:(titles[u.id]||new Set()).size}))
+    .sort((a,b)=>b.n-a.n || String(a.name).localeCompare(String(b.name)));
+  rows.forEach(r=>{ r.done = r.n >= ch.goal; r.pct = Math.min(100, Math.round(r.n/ch.goal*100)); });
+  let rank = 0, prev = null;
+  rows.forEach((r,i)=>{ if(r.n!==prev){ rank = i+1; prev = r.n; } r.rank = r.n>0 ? rank : ''; });   // tied scores share a rank
+  return rows;
+}
+function pageChallenges(){
+  const order = {ACTIVE:0, UPCOMING:1, ENDED:2};
+  const list = (DB.challenges||[]).slice().sort((a,b)=> order[challengeStatus(a)]-order[challengeStatus(b)] || String(b.start).localeCompare(String(a.start)));
+  const tone = {ACTIVE:'green', UPCOMING:'gold', ENDED:'grey'};
+  const cards = list.map(ch=>{
+    const st = challengeStatus(ch), rows = challengeStandings(ch);
+    const done = rows.filter(r=>r.done).length, readers = rows.filter(r=>r.n>0).length;
+    const top = rows.filter(r=>r.n>0).slice(0,10);
+    return `<div class="card panel" style="margin-bottom:14px">
+      <div class="panel-head panel-head-row"><div><h3>${esc(ch.name)} <span class="badge ${tone[st]}">${st}</span></h3>
+        <div class="hint">${esc(fmtDate(ch.start))} – ${esc(fmtDate(ch.end))} · goal <strong>${ch.goal}</strong> different book${ch.goal===1?'':'s'} · ${ch.classes&&ch.classes.length? esc(ch.classes.join(', ')) : 'all classes'}${ch.reward? ' · 🎁 '+esc(ch.reward):''}</div></div>
+        <div class="panel-head-actions">
+          <button class="btn secondary small" onclick="printChallenge('${esc(ch.id)}')">🖨 Print standings</button>
+          ${isStaff()? `<button class="btn secondary small" onclick="openChallengeModal('${esc(ch.id)}')">Edit</button>` : ''}
+          ${isStaff() && st==='ACTIVE' ? `<button class="btn secondary small" onclick="endChallengeNow('${esc(ch.id)}')">End today</button>` : ''}
+          ${isAdmin()? `<button class="btn danger small" onclick="deleteChallenge('${esc(ch.id)}')">Delete</button>` : ''}
+        </div></div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;margin:6px 0 10px;font-size:13px">
+        <div><strong>${rows.length}</strong> students taking part</div><div><strong>${readers}</strong> have started</div><div><strong style="color:var(--forest)">${done}</strong> reached the goal</div></div>
+      ${top.length ? `<div class="table-wrap"><table class="datatable"><thead><tr><th>#</th><th>Student</th><th>Class</th><th>Books</th><th style="width:34%">Progress</th></tr></thead><tbody>
+        ${top.map(r=>`<tr><td>${r.rank}</td><td>${esc(r.name)}</td><td>${esc(r.cls)}</td><td>${r.n}${r.done?' 🏆':''}</td>
+          <td><div style="height:8px;border-radius:6px;background:var(--line);overflow:hidden"><div style="height:100%;width:${r.pct}%;background:${r.done?'var(--forest)':'#B8863E'}"></div></div></td></tr>`).join('')}</tbody></table></div>`
+        : `<div class="empty" style="padding:14px">No books returned yet in this window.</div>`}
+    </div>`;
+  }).join('');
+  return `<div class="panel-head panel-head-row" style="margin-bottom:14px"><div class="hint">Students only. Books are counted from returned loans, one per different title.</div>
+      <div class="panel-head-actions">${isStaff()? `<button class="btn" onclick="openChallengeModal()">＋ New challenge</button>` : ''}</div></div>
+    ${cards || `<div class="card panel"><div class="empty"><div class="big">🏆</div>No reading challenges yet.${isStaff()? ' Use “New challenge” to set a goal for the students.' : ''}</div></div>`}`;
+}
+function openChallengeModal(id){
+  if(!isStaff()) return requireStaff('set up reading challenges');
+  const ex = id ? (DB.challenges||[]).find(c=>c.id===id) : null;
+  const te = DB.setup.currentTermEnd ? dateToKey(parseAnyDate(DB.setup.currentTermEnd)||new Date()) : '';
+  const defEnd = te && te > todayISO() ? te : dateToKey(addDays(new Date(), 30));
+  const v = ex || {name:'', start:todayISO(), end:defEnd, goal:5, reward:'', classes:[]};
+  $('#modalRoot').innerHTML = `<div class="modal-backdrop" id="mb"><div class="modal">
+    <div class="modal-head"><h3>${ex?'Edit':'New'} reading challenge</h3><button id="mClose" aria-label="Close">✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>Challenge name</label><input id="chName" value="${esc(v.name)}" placeholder="e.g. Read 5 in Term 1"></div>
+      <div class="field-row"><div class="field"><label>Starts</label><input id="chStart" type="date" value="${esc(v.start)}"></div><div class="field"><label>Ends</label><input id="chEnd" type="date" value="${esc(v.end)}"></div></div>
+      <div class="field-row"><div class="field"><label>Goal (different books)</label><input id="chGoal" type="number" min="1" max="200" value="${v.goal}"></div><div class="field"><label>Reward (optional)</label><input id="chReward" value="${esc(v.reward||'')}" placeholder="e.g. Certificate"></div></div>
+      <div class="field"><label>Classes taking part <span class="hint">(none ticked = every class)</span></label><div id="chClasses" class="msel"></div></div>
+      <div class="hint">Only students take part — staff are never counted.</div>
+    </div>
+    <div class="modal-foot"><button class="btn secondary" id="mCancel">Cancel</button><button class="btn" id="mSave">${ex?'Save changes':'Create challenge'}</button></div></div></div>`;
+  const msel = makeMultiSelect(document.getElementById('chClasses'), {placeholder:'All classes', options:sortedClasses(), values:v.classes||[]});
+  const close = ()=>{ restoreFocusFromModal(); $('#modalRoot').innerHTML=''; };
+  $('#mClose').onclick = close; $('#mCancel').onclick = close;
+  $('#mSave').onclick = ()=>{
+    const name = $('#chName').value.trim(), start = $('#chStart').value, end = $('#chEnd').value, goal = parseInt($('#chGoal').value,10);
+    if(!name){ toast('Give the challenge a name'); return; }
+    if(!start || !end || end < start){ toast('The end date must be on or after the start date'); return; }
+    if(!(goal>=1)){ toast('The goal must be at least 1 book'); return; }
+    const rec = {id: ex? ex.id : uid('CH'), name, start, end, goal, reward:$('#chReward').value.trim(), classes: msel.getValues(), created: ex? ex.created : todayISO()};
+    if(ex) Object.assign(ex, rec); else DB.challenges.unshift(rec);
+    logActivity('challenges', ex?'update':'create', `${ex?'Updated':'Created'} reading challenge "${name}" (goal ${goal})`);
+    saveDB(ex?'Challenge updated':'Challenge created'); close(); render(); toast(ex?'Challenge updated':'Challenge created');
+  };
+  setFocusToModal(document.querySelector('.modal'), '#chName');
+}
+function endChallengeNow(id){
+  if(!isStaff()) return requireStaff('end a challenge');
+  const ch = (DB.challenges||[]).find(c=>c.id===id); if(!ch) return;
+  confirmModal(`End "${ch.name}" today? The standings are kept as they are now.`, ()=>{
+    ch.end = todayISO(); logActivity('challenges','end',`Ended reading challenge "${ch.name}" early`);
+    saveDB('Challenge ended'); render();
+  }, {confirmLabel:'End today', danger:false});
+}
+function deleteChallenge(id){
+  if(!isAdmin()) return requireAdmin('delete a challenge');
+  const ch = (DB.challenges||[]).find(c=>c.id===id); if(!ch) return;
+  confirmModal(`Delete "${ch.name}" and its standings? This cannot be undone (the loan records are not touched).`, ()=>{
+    DB.challenges = DB.challenges.filter(c=>c.id!==id); logActivity('challenges','delete',`Deleted reading challenge "${ch.name}"`);
+    saveDB('Challenge deleted'); render();
+  }, {confirmLabel:'Delete', danger:true});
+}
+function printChallenge(id){
+  const ch = (DB.challenges||[]).find(c=>c.id===id); if(!ch) return;
+  const rows = challengeStandings(ch), winners = rows.filter(r=>r.done);
+  printMultiSection('Reading challenge — '+ch.name, `${fmtDate(ch.start)} – ${fmtDate(ch.end)} · goal ${ch.goal} different book(s)${ch.reward?' · reward: '+ch.reward:''}`, [
+    {heading:'Summary', kpis:[{label:'Students taking part', value:rows.length},{label:'Started reading', value:rows.filter(r=>r.n>0).length},{label:'Reached the goal', value:winners.length}]},
+    {heading:'Reached the goal', columns:[{label:'#',get:r=>r.rank},{label:'Student',get:r=>r.name},{label:'Class',get:r=>r.cls},{label:'Books',get:r=>r.n}], rows:winners},
+    {heading:'All standings', columns:[{label:'#',get:r=>r.rank},{label:'Student',get:r=>r.name},{label:'Class',get:r=>r.cls},{label:'Books',get:r=>r.n},{label:'Progress',get:r=>r.pct+'%'}], rows:rows.filter(r=>r.n>0)},
+  ]);
+}
+/* ================= STOCK-TAKE =================
+   Scan (or type) the accession numbers of everything physically on a shelf; Enter adds each one. Finish to see
+   what was found, what is MISSING from the shelf (expected here, available, but not scanned), what is simply on
+   loan, items on the wrong shelf, and codes that are not in the catalogue. Nothing is changed in the catalogue —
+   it is a report you can print. */
+function openStockTakeModal(){
+  if(!isStaff()) return requireStaff('run a stock-take');
+  const shelves = DB.setup.shelves || [];
+  const scanned = new Map();  // acc -> {b, note}
+  const unknown = [];
+  $('#modalRoot').innerHTML = `<div class="modal-backdrop" id="mb"><div class="modal">
+    <div class="modal-head"><h3>Stock-take</h3><button id="mClose" aria-label="Close">✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>Shelf being checked</label><select id="stShelf"><option value="">All shelves</option>${shelves.map(x=>`<option>${esc(x)}</option>`).join('')}</select></div>
+      <div class="field"><label>Scan or type accession no., then Enter</label><input type="text" id="stCode" autocomplete="off" placeholder="e.g. ACC-512"></div>
+      <div id="stLive" class="hint" style="margin:6px 0"></div>
+      <div id="stList" style="max-height:230px;overflow:auto;font-size:12.5px"></div>
+      <div id="stResult"></div>
+    </div>
+    <div class="modal-foot"><button class="btn secondary" id="mCancel">Close</button><button class="btn secondary" id="stReset">Start over</button><button class="btn" id="stFinish">Finish &amp; show results</button></div></div></div>`;
+  const close = ()=>{ restoreFocusFromModal(); $('#modalRoot').innerHTML=''; };
+  $('#mClose').onclick = close; $('#mCancel').onclick = close;
+  const shelfSel = ()=> $('#stShelf').value;
+  const expected = ()=> DB.catalogue.filter(b=> b.available!=='WITHDRAWN' && (!shelfSel() || b.shelf===shelfSel()));
+  const live = ()=>{
+    const exp = expected(), got = exp.filter(b=>scanned.has(b.acc)).length;
+    $('#stLive').innerHTML = `Scanned <strong>${scanned.size}</strong> · expected here <strong>${exp.length}</strong> · still to find <strong>${exp.length-got}</strong>${unknown.length?` · unknown codes <strong>${unknown.length}</strong>`:''}`;
+  };
+  const noteFor = b=>{
+    if(b.available==='WITHDRAWN') return {tone:'bad', text:'Withdrawn item still on the shelf'};
+    if(b.available==='BORROWED' || b.available==='OVERDUE') return {tone:'bad', text:'Recorded as ON LOAN — check it was returned'};
+    if(shelfSel() && b.shelf!==shelfSel()) return {tone:'warn', text:'Belongs on shelf '+(b.shelf||'(none set)')};
+    return {tone:'good', text:'OK'};
+  };
+  const paint = ()=>{
+    const last = [...scanned.values()].slice(-8).reverse();
+    $('#stList').innerHTML = [...unknown.slice(-3).reverse().map(c=>`<div style="color:var(--terracotta)">✖ ${esc(c)} — not in the catalogue</div>`),
+      ...last.map(x=>`<div style="color:${x.note.tone==='good'?'var(--forest)':x.note.tone==='warn'?'#B8863E':'var(--terracotta)'}">${x.note.tone==='good'?'✓':'⚠'} <strong>${esc(x.b.acc)}</strong> ${esc(x.b.title)} — ${esc(x.note.text)}</div>`)].join('');
+    live();
+  };
+  const add = raw=>{
+    const code = String(raw||'').trim().toUpperCase(); if(!code) return;
+    const b = DB.catalogue.find(x=>String(x.acc).toUpperCase()===code);
+    if(!b){ if(!unknown.includes(code)) unknown.push(code); toast(code+' is not in the catalogue'); }
+    else if(!scanned.has(b.acc)) scanned.set(b.acc, {b, note:noteFor(b)});
+    paint();
+  };
+  $('#stCode').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); add(e.target.value); e.target.value=''; } });
+  $('#stShelf').onchange = ()=>{ scanned.forEach((v,k)=>{ v.note = noteFor(v.b); }); paint(); };
+  $('#stReset').onclick = ()=>{ scanned.clear(); unknown.length=0; $('#stResult').innerHTML=''; paint(); $('#stCode').focus(); };
+  $('#stFinish').onclick = ()=>{
+    const exp = expected();
+    const notScanned = exp.filter(b=>!scanned.has(b.acc));
+    const missing = notScanned.filter(b=>b.available==='AVAILABLE' || b.available==='MISSING');
+    const onLoan = notScanned.filter(b=>b.available==='BORROWED' || b.available==='OVERDUE');
+    const flagged = [...scanned.values()].filter(x=>x.note.tone!=='good');
+    const found = [...scanned.values()].filter(x=>x.note.tone==='good').length;
+    const shelfName = shelfSel() || 'All shelves';
+    window.__stockTake = {shelfName, found, missing, onLoan, flagged, unknown:unknown.slice(), expected:exp.length};
+    $('#stResult').innerHTML = `<div class="card" style="padding:10px 12px;margin-top:10px"><strong>${esc(shelfName)}</strong><br>
+      Found OK: <strong>${found}</strong> · Missing from shelf: <strong style="color:var(--terracotta)">${missing.length}</strong> · On loan (expected away): <strong>${onLoan.length}</strong> · Flagged: <strong>${flagged.length}</strong> · Unknown codes: <strong>${unknown.length}</strong>
+      <div style="margin-top:8px"><button class="btn small" onclick="printStockTake()">🖨 Print report</button></div></div>`;
+  };
+  setFocusToModal(document.querySelector('.modal'), '#stCode'); paint();
+}
+function printStockTake(){
+  const r = window.__stockTake; if(!r) return;
+  printMultiSection('Stock-take report', r.shelfName+' · '+fmtDate(new Date()), [
+    {heading:'Summary', kpis:[{label:'Expected here', value:r.expected},{label:'Found OK', value:r.found},{label:'Missing from shelf', value:r.missing.length},{label:'On loan (expected away)', value:r.onLoan.length},{label:'Flagged', value:r.flagged.length},{label:'Unknown codes', value:r.unknown.length}]},
+    {heading:'Missing from shelf', columns:[{label:'Acc. No',get:b=>b.acc},{label:'Title',get:b=>b.title},{label:'Author',get:b=>b.author||''},{label:'Shelf',get:b=>b.shelf||''},{label:'Status',get:b=>b.available}], rows:r.missing},
+    {heading:'Flagged items', columns:[{label:'Acc. No',get:x=>x.b.acc},{label:'Title',get:x=>x.b.title},{label:'Shelf',get:x=>x.b.shelf||''},{label:'Issue',get:x=>x.note.text}], rows:r.flagged},
+    {heading:'Unknown codes', columns:[{label:'Code scanned',get:c=>c}], rows:r.unknown},
+    {heading:'On loan (expected away)', columns:[{label:'Acc. No',get:b=>b.acc},{label:'Title',get:b=>b.title},{label:'Shelf',get:b=>b.shelf||''},{label:'Status',get:b=>b.available}], rows:r.onLoan},
+  ]);
+}
+/* A printable notice-board list of titles added in the last 30 days (or since a date you choose). */
+function printNewArrivals(){
+  promptModal('Show titles added in the last how many days?', v=>{
+    const days = Math.max(1, parseInt(v,10)||30);
+    const since = dateToKey(addDays(new Date(), -days));
+    const rows = DB.catalogue.filter(b=> b.available!=='WITHDRAWN' && b.dateAdded && String(b.dateAdded).slice(0,10)>=since)
+      .sort((a,b)=> String(b.dateAdded).localeCompare(String(a.dateAdded)));
+    if(!rows.length){ toast('No titles were added in the last '+days+' day(s)'); return; }
+    printMultiSection('New arrivals', `Added in the last ${days} day(s) · ${rows.length} title(s)`, [
+      {heading:'New titles', columns:[{label:'Title',get:b=>b.title},{label:'Author',get:b=>b.author||''},{label:'Category',get:b=>b.category||''},{label:'Shelf',get:b=>b.shelf||''},{label:'Added',get:b=>fmtDate(b.dateAdded)},{label:'Acc. No',get:b=>b.acc}], rows}]);
+  }, {title:'New arrivals', placeholder:'30', confirmLabel:'Print list'});
+}
 function suspensionRowHtml(u){
   const act = activeSuspensions(u.id);
   const past = (DB.suspensionLog||[]).filter(e=>e.userId===u.id && e.status==='LIFTED');
   if(!act.length && !past.length) return '';
   const ends = act.map(e=>e.endDate);
   const until = !act.length ? '' : (ends.some(d=>!d) ? 'until lifted by staff' : 'until '+fmtDate(ends.sort().slice(-1)[0]));
-  const cur = act.length ? `<div style="color:var(--terracotta);font-weight:700">Suspended ${esc(until)}</div>` : '';
+  const cur = act.length ? `<div style="color:var(--terracotta);font-weight:700">Suspended ${esc(until)} ${isAdmin()? `<button type="button" class="btn secondary small" style="margin-left:8px" onclick="endSuspensionEarly('${esc(u.id)}')">End early</button>`:''}</div>` : '';
   const hist = past.slice(0,5).map(e=>`<div style="font-size:12px;color:var(--muted)">${esc(fmtDate(e.start))} → ${esc(fmtDate(e.liftedOn))} · ${esc(e.offense||'Suspension')}${e.liftedBy? ' · '+esc(e.liftedBy):''}</div>`).join('');
   return `<tr><td style="font-weight:600">Suspensions</td><td>${cur}${hist}${past.length>5? `<div style="font-size:12px;color:var(--muted)">+${past.length-5} earlier</div>`:''}</td></tr>`;
 }
@@ -16894,7 +17334,7 @@ function returnBook(){
     let c = 0, csq = 0;
     returnPicks.forEach(p=>{ const t = DB.circulation.find(x=>x.trxId===p.id); if(t && !t.returnDate){ const r = doReturnOne(t, condition, {quiet:true}); c++; csq += (r.consequences||[]).length; } });
     saveDB(`${c} item(s) returned`); render();
-    setTimeout(()=>{ bindCirculationPickers(); returnPicker && returnPicker.clear(); }, 0);
+    setTimeout(()=>{ bindCirculationPickers(); returnPicker && returnPicker.clear(); refocusDesk('#qp_input_returnTrx'); }, 0);
     toast(`${c} item(s) returned${csq? ` — ⚠ ${csq} consequence(s) triggered, see Register`:''}`);
     return;
   }
@@ -16906,7 +17346,7 @@ function returnBook(){
   // Also explicitly clear the loan field — rebinding alone leaves the just-returned loan sitting
   // in the input, since the modal's HTML (unlike the Circulation page) isn't rebuilt by render(),
   // only rebound.
-  setTimeout(()=>{ bindCirculationPickers(); returnPicker && returnPicker.clear(); }, 0);
+  setTimeout(()=>{ bindCirculationPickers(); returnPicker && returnPicker.clear(); refocusDesk('#qp_input_returnTrx'); }, 0);
   if(consequences && consequences.length){
     toast(`⚠ Consequence triggered: ${consequences.map(c=>c.rule.consequence).join(' · ')}`);
   } else {
@@ -16955,7 +17395,7 @@ function returnStagedBooks(){
   // QUICK ACTION MODAL FIX: Refresh the modal pickers and staging area (don't wait for manual close/reopen)
   // Also clear the loan field defensively — a loan can be left picked in it without ever being
   // added to the staged batch, and rebinding alone wouldn't clear that leftover value either.
-  setTimeout(()=>{ bindCirculationPickers(); returnPicker && returnPicker.clear(); renderIssueStaging(); renderReturnStaging(); }, 0);
+  setTimeout(()=>{ bindCirculationPickers(); returnPicker && returnPicker.clear(); renderIssueStaging(); renderReturnStaging(); refocusDesk('#qp_input_returnTrx'); }, 0);
   toast(`${count} item(s) returned${csqCount? ` — ⚠ ${csqCount} consequence(s) triggered, see Register`:''}`);
 }
 /* ================= FINES ================= */
@@ -18771,6 +19211,62 @@ function whatsAppLink(phone, message){
   const digits = String(phone||'').replace(/[^\d+]/g,'').replace(/^0/,''); // strip formatting, drop a leading trunk 0
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
+/* One WhatsApp message per class teacher listing all of their students' overdue books (instead of one per
+   loan). WhatsApp opens one chat at a time, so each teacher has their own Send button; sending also logs a
+   reminder against every loan listed. Teachers with no phone on file get a Copy message button instead. */
+function teacherDigestGroups(){
+  const groups = {};
+  DB.circulation.filter(x=>txnStatus(x)==='OVERDUE').forEach(t=>{
+    const u = DB.users.find(x=>x.id===t.userId); if(!u || u.category!=='STUDENT') return;
+    const ct = DB.setup.classTeachers && DB.setup.classTeachers[u.cls];
+    const teacher = ct && ct.staffId ? DB.users.find(x=>x.id===ct.staffId) : null;
+    const key = teacher ? teacher.id : 'NONE:'+u.cls;
+    const g = groups[key] = groups[key] || {teacher, classes:new Set(), items:[]};
+    g.classes.add(u.cls);
+    g.items.push({trxId:t.trxId, name:u.name, cls:u.cls, title:t.title, acc:t.acc, days:Math.max(1, daysBetween(parseAnyDate(t.dueDate), new Date()))});
+  });
+  return Object.values(groups).map(g=>{
+    const classes = [...g.classes].sort();
+    const who = g.teacher ? g.teacher.name : 'Class Teacher';
+    g.items.sort((a,b)=>a.cls.localeCompare(b.cls) || a.name.localeCompare(b.name));
+    const lines = g.items.map(i=>`• ${i.name} (${i.cls}) — "${i.title}" [${i.acc}], ${i.days} day${i.days===1?'':'s'} overdue`);
+    const msg = `Dear ${who},\n\nThese library books are overdue for ${classes.join(', ')} (as of ${fmtDate(new Date())}):\n\n${lines.join('\n')}\n\nPlease remind the students to return them to the library. Thank you.\n— ${(SESSION&&SESSION.fullName)||'Librarian'}, Library`;
+    return {teacher:g.teacher, who, classes, items:g.items, msg, phone: g.teacher && g.teacher.teacher ? g.teacher.teacher : ''};
+  }).sort((a,b)=>b.items.length-a.items.length);
+}
+let _digestGroups = [];
+function openTeacherDigestModal(){
+  _digestGroups = teacherDigestGroups();
+  const rows = _digestGroups.map((g,i)=>`<div style="padding:10px 0;border-bottom:1px solid var(--line)">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
+        <div><strong>${esc(g.who)}</strong> <span style="color:var(--muted);font-size:12px">· ${esc(g.classes.join(', '))} · ${g.items.length} overdue</span></div>
+        <div style="display:flex;gap:6px">
+          ${g.phone ? `<button class="btn small" onclick="sendTeacherDigest(${i})">📱 Send on WhatsApp</button>` : `<span class="field-hint">no phone on file</span>`}
+          <button class="btn secondary small" onclick="copyTeacherDigest(${i})">Copy</button>
+        </div>
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px">${g.items.slice(0,4).map(x=>esc(x.name)).join(', ')}${g.items.length>4?` +${g.items.length-4} more`:''}</div>
+    </div>`).join('');
+  $('#modalRoot').innerHTML = `<div class="modal-backdrop" id="mb"><div class="modal">
+    <div class="modal-head"><h3>Teacher digest — overdue books</h3><button id="mClose" aria-label="Close">✕</button></div>
+    <div class="modal-body">${rows || '<div class="empty"><div class="big">✅</div>No overdue loans for students right now.</div>'}
+      <div class="hint" style="margin-top:8px">One message per class teacher. WhatsApp opens one chat at a time, so tap Send for each teacher.</div></div>
+    <div class="modal-foot"><button class="btn secondary" id="mCancel">Close</button></div></div></div>`;
+  const close = ()=>{ restoreFocusFromModal(); $('#modalRoot').innerHTML=''; };
+  $('#mClose').onclick = close; $('#mCancel').onclick = close;
+  $('#mb').addEventListener('click', e=>{ if(e.target.id==='mb') close(); });
+}
+function sendTeacherDigest(i){
+  const g = _digestGroups[i]; if(!g || !g.phone) return;
+  window.open(whatsAppLink(g.phone, g.msg), '_blank', 'noopener');
+  g.items.forEach(x=>{ try{ logReminderEntry(x.trxId, {channel:'WHATSAPP'}); }catch(e){} });
+  toast(`Digest opened for ${g.who} — ${g.items.length} reminder(s) logged`);
+}
+function copyTeacherDigest(i){
+  const g = _digestGroups[i]; if(!g) return;
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(g.msg).then(()=>toast('Message copied'), ()=>toast('Could not copy — select and copy manually'));
+  else toast('Copy is not available in this browser');
+}
 function reminderRecipient(trx){
   const user = DB.users.find(u=>u.id===trx.userId);
   if(!user) return null;
@@ -18819,6 +19315,7 @@ function pageReminders(){
       {label:'Due', get:r=>fmtDate(r.dueDate)}, {label:'Days overdue', get:r=>r.daysOverdue},
       {label:'Reminder', get:r=>r.reminded?'SENT':'PENDING'},
     ],
+    extraActions:[{label:'📱 Teacher digest', alwaysShow:true, onClick:()=>openTeacherDigestModal()}],
     rowActions:r=>r.reminded?'':`<button class="btn small" onclick="sendReminder('${r.trxId}')">Log reminder</button>`,
     onRowDblClick:r=>`openMemberProfile('${esc(r.userId)}')`,
   });
@@ -19835,7 +20332,7 @@ function bindBatchStagingEvents(){
         if(!u || inLibraryIds.has(u.id)) return;
         if(!batchStaging.some(s=>s.id===u.id)){ batchStaging.push({id:u.id,name:u.name,cls:u.cls,category:u.category}); batchChecked[u.id]=true; added++; }
       });
-      mountBatchStaging();
+      mountBatchStaging(); refocusDesk('#qp_input_batchAdd');
       toast(`Added ${added} student(s) to the batch`);
     },
     items: DB.users.filter(u=>!inLibraryIds.has(u.id)).map(u=>({id:u.id, label:u.name+' — '+u.cls})),
@@ -19844,7 +20341,7 @@ function bindBatchStagingEvents(){
       const u = DB.users.find(x=>x.id===it.id);
       if(!u) return;
       if(inLibraryIds.has(u.id)){ toast(`${u.name} is already checked in today`); return; }
-      if(!batchStaging.some(s=>s.id===u.id)){ batchStaging.push({id:u.id,name:u.name,cls:u.cls,category:u.category}); batchChecked[u.id]=true; mountBatchStaging(); }
+      if(!batchStaging.some(s=>s.id===u.id)){ batchStaging.push({id:u.id,name:u.name,cls:u.cls,category:u.category}); batchChecked[u.id]=true; mountBatchStaging(); refocusDesk('#qp_input_batchAdd'); }
     }
   });
   const selAll = document.getElementById('batchSelectAll');
@@ -26252,17 +26749,19 @@ function downloadUserGuidePDF(){
 /* ================= PAGE: USER GUIDE ================= */
 const GUIDE_SECTIONS = [
   {h:"Home", ic:"home", b:"Greeting, weather scene, today's numbers (issued, returned, visits, overdue) and shortcuts. The Due today & overdue alert can be dismissed for the day."},
-  {h:"Dashboard", ic:"bars", b:"Collection size, availability, active loans, recent activity, today's schedule and members needing attention. \"Generate comprehensive report\" prints a report for any period."},
-  {h:"Analytics", ic:"linechart", b:"One period bar (Daily, Weekly, Monthly, Termly, Custom, All time) drives every figure and chart: visits, check-in and return punctuality, circulation, late check-ins by class, busiest weekday and hour, visit purpose and class reach, plus current collection, condition and member charts. Print and Export include every chart with its data table."},
+  {h:"Dashboard", ic:"bars", b:"Collection size, availability, active loans, recent activity, today's schedule and members needing attention. \"Generate comprehensive report\" prints a report for a day, week, term week(s) such as Weeks 3–7, month, term, session or custom range; it is labelled with the term week and lists suspensions and reinstatements."},
+  {h:"Analytics", ic:"linechart", b:"One period bar (Daily, Weekly, Monthly, Termly, Custom, All time) drives every figure and chart: visits, check-in and return punctuality, circulation, late check-ins by class, busiest weekday and hour, visit purpose and class reach, plus current collection, condition and member charts. Print and Export include every chart with its data table. Class summary prints one page per class for teachers, and Fines ledger lists charged, collected and owed fines."},
   {h:"Catalogue", ic:"book", b:"Search and browse every title. Details shows the full record and its loan history, and can generate a catalogue card (barcode or QR). Admins add, edit, archive withdrawn titles, export and print cards."},
   {h:"Members", ic:"person", b:"Students and staff. Open a profile for Loans, Subjects, Visits, Fines and Reservations, or to print an ID card or the full history. Use Mark inactive (selected) at the end of a session; Archive restores or deletes for good."},
   {h:"Assets & Equipment", ic:"gear", b:"Track non-book assets (furniture, electronics and similar) by tag, with scan lookup, add, edit, print and export."},
   {h:"Circulation", ic:"swap", b:"Issue and return titles by typing, picking or scanning. Several titles can be issued or returned at once, and the loan log can be printed by member, item or date range. Returning as Missing updates the book and the loan."},
+  {h:"Reading Challenges", ic:"book", b:"Students only. Staff set a goal (e.g. 5 different books) for a date window, for every class or chosen classes. Progress is worked out from returned loans, so nothing is ticked by hand; lost books and repeat borrows of one title do not count. Print the standings or the list of students who reached the goal."},
   {h:"Reservations", ic:"book", b:"Place a hold on a title that is out. It is fulfilled when the title is returned."},
   {h:"Reminder Log", ic:"bell", b:"Every overdue loan with Log reminder and WhatsApp reminder buttons (to the borrower, or the class teacher for students)."},
   {h:"Register", ic:"checklist", b:"Desk sign-ins and class visits in one log. Batch check-in stages students or whole classes; Batch check-out lists who is still signed in. Edit an entry to add discipline notes."},
   {h:"Schedule", ic:"calendar", b:"Five tabs: Weekly schedule (library visits), Class timetable (import from Excel, bell schedules, cell edits), Staff timetable, Teachers, and Emergency fix (adjust a single day when a teacher is absent, without changing the normal week). Auto-build creates the library schedule from the timetables."},
   {h:"Feedback", ic:"chat", b:"Suggestions, complaints and requests with a New / In review / Resolved workflow."},
+  {h:"Keyboard shortcuts", ic:"info", b:"In any search box: ↑ / ↓ move through results, Enter takes the highlighted one (or the first), Esc clears what you typed. In pickers: tick boxes or Ctrl/Cmd+click to choose several, Shift+click for a range, Ctrl+Space ticks the highlighted row, Enter confirms. Ctrl/Cmd+K searches everything, Ctrl/Cmd+S saves, Ctrl/Cmd+Z undoes. On Circulation, picking a member moves to Accession No., then to Issue title; Enter issues."},
   {h:"Quick Actions (⚡)", ic:"swap", b:"The floating button opens Check In/Out, Issue/Return, Add Title, Add Member, Today's Schedule, Today's Timetable, Absent Students, Skipped Students and Calendar — over whatever page you are on."},
   {h:"Setup", ic:"gear", b:"Institution, term and session, classes and teachers, subjects and class subject lists (Auto-tick from timetable), shelves, conditions, codes (barcode or QR), fines and renewals, discipline rules, promoting students, notifications and integrations."},
   {h:"Personalization", ic:"palette", b:"Theme sets, colours, accessibility, typography, backgrounds, icons, notifications, the Quick Actions button, clock and date, lockscreen and weather scene."},
@@ -27824,6 +28323,7 @@ function toggleAllSections(collapse){
 }
 function render(){
   try{ syncDueDates(); }catch(e){ console.warn('Due-date sync failed', e); }
+  try{ processSuspensionLifts(); }catch(e){ console.warn('Suspension lift check failed', e); }   // served suspensions end on opening/refreshing any page
   hideAnalyticsHoverTip();
   if(appearancePreviewDirty && route!=='settings'){
     applyTheme(); applyPalette(PREFS.palette); applyTypography(); applyIconPack(); appearancePreviewDirty = false;
@@ -27878,6 +28378,7 @@ function render(){
     case 'equipment': html = pageEquipment(); break;
     case 'circulation': html = pageCirculation() + pageCirculationTable(); break;
     case 'reservations': html = pageReservations(); break;
+    case 'challenges': html = pageChallenges(); break;
     case 'memberProfile': html = pageMemberProfile(); break;
     case 'reminders': html = pageReminders(); break;
     case 'register': html = pageRegister(); break;
@@ -28676,7 +29177,7 @@ function openIssueReturnModal() {
               <div class="field"><label>Member ID</label>${quickPickerHtml('issueUser','Type a member ID, e.g. ACL-045')}</div>
               <div class="field"><label>Accession No.</label>${quickPickerHtml('issueBook','Type an accession no., e.g. ACC-512')}</div>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button class="btn" onclick="issueBook()">Issue title</button>
+                <button class="btn" data-act="issue" onclick="issueBook()">Issue title</button>
                 <button class="btn secondary" onclick="addIssueToStaging()" title="Add to a batch of titles for this member">+ Add to batch</button>
                 <button class="btn secondary" onclick="openScanModal('issue')" title="Scan a barcode">📷 Scan</button>
               </div>
@@ -28687,7 +29188,7 @@ function openIssueReturnModal() {
               <div class="field"><label>Active loan</label>${quickPickerHtml('returnTrx','Type member ID or accession no.')}</div>
               <div class="field"><label>Returned condition</label><select id="returnCondition">${(DB.setup.conditions||['GOOD','FAIR','DAMAGED','MISSING']).map(c=>`<option>${esc(c)}</option>`).join('')}</select></div>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button class="btn" onclick="returnBook()">Mark as returned</button>
+                <button class="btn" data-act="return" onclick="returnBook()">Mark as returned</button>
                 <button class="btn secondary" onclick="addReturnToStaging()" title="Add to a batch of loans to return together">+ Add to batch</button>
                 <button class="btn secondary" onclick="openScanModal('return')" title="Scan a barcode">📷 Scan</button>
               </div>
