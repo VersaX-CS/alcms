@@ -3773,15 +3773,6 @@ input[type="password"]::-webkit-credentials-auto-fill-button, input[type="passwo
 .qlink{ padding:16px; cursor:pointer; transition:transform .12s, box-shadow .12s;}
 .qlink:hover{ transform:translateY(-2px); box-shadow:0 10px 24px rgba(0,0,0,.12);}
 .qlink .ico{ font-size:20px;}
-/* Paired tile: two pages share ONE home tile (stacked halves), each keeping its own live count */
-.qpair{ padding:0; cursor:default; display:flex; flex-direction:column;}
-.qpair:hover{ transform:none;}
-.qhalf{ flex:1; display:flex; align-items:center; gap:10px; padding:11px 16px; cursor:pointer; transition:background .12s;}
-.qhalf + .qhalf{ border-top:1px solid var(--line);}
-.qhalf:hover, .qhalf:focus-visible{ background:rgba(31,58,46,.07); outline:none;}
-html[data-theme="dark"] .qhalf:hover, html[data-theme="dark"] .qhalf:focus-visible{ background:rgba(255,255,255,.07);}
-.qhalf h4{ margin:0;}
-.qhalf p{ margin:2px 0 0;}
 .qlink h4{ font-size:14px; margin-top:8px;}
 .qlink p{ font-size:11.5px; color:var(--muted); margin:4px 0 0;}
 .activity-row{ display:flex; gap:10px; padding:9px 0; border-bottom:1px solid #efe8d4; font-size:12.5px; align-items:center;}
@@ -13053,7 +13044,7 @@ function pageHome(){
     ${qlink(navIcon('catalogue','▥'),'Catalogue', titlesInCatalogue+' titles on the shelf','catalogue')}
     ${qlink(navIcon('users','👥'),'Members', activeMembersHome+' active members','users')}
     ${qlink(navIcon('circulation','⇄'),'Circulation', t.filter(x=>txnStatus(x)!=='RETURNED').length+' active loans','circulation')}
-    ${qpair([navIcon('reminders','✉'),'Reminders', overdue+' overdue right now','reminders'], [navIcon('reservations','🔖'),'Reservations', DB.reservations.filter(r=>r.status==='READY').length+' ready for pickup','reservations'])}
+    ${qlink(navIcon('reminders','✉'),'Follow-ups', overdue+' overdue · '+DB.reservations.filter(r=>r.status==='READY').length+' ready for pickup', followupTab)}
     ${qlink(navIcon('register','✎'),'Register', DB.registerLog.length+' logged visits','register')}
     ${qlink(navIcon('feedback','💬'),'Feedback', DB.feedback.filter(f=>f.status==='NEW').length+' new items','feedback')}
     ${qlink(navIcon('analytics','◔'),'Analytics', 'Trends & reports','analytics')}
@@ -13075,9 +13066,15 @@ function dismissHomeAlert(key){
   homeAlertsDismissed[key] = todayISO();
   render();
 }
-function qpair(a, b){
-  const half = x=>`<div class="qhalf" role="link" tabindex="0" onclick="route='${x[3]}';render()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();route='${x[3]}';render();}"><div class="ico">${x[0]}</div><div><h4>${esc(x[1])}</h4><p>${esc(x[2])}</p></div></div>`;
-  return `<div class="card qlink qpair">${half(a)}${half(b)}</div>`;
+/* "Follow-ups": Reminders (overdue loans) and Reservations (holds) share one section with a tab strip, and one
+   Home tile that opens whichever tab you used last. */
+let followupTab = 'reminders';
+function followupTabsHtml(active){
+  followupTab = active;
+  const overdue = DB.circulation.filter(x=>txnStatus(x)==='OVERDUE').length;
+  const ready = DB.reservations.filter(r=>r.status==='READY').length;
+  const tab = (id, ico, label, count)=>`<button type="button" class="btn small ${active===id?'':'secondary'}" onclick="route='${id}';render()"><span class="ico" style="display:inline-flex;vertical-align:-2px">${ico}</span> ${label} <span style="opacity:.8">· ${count}</span></button>`;
+  return `<div class="card panel" style="margin-bottom:14px;padding:10px 14px"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><strong style="margin-right:6px">Follow-ups</strong>${tab('reminders', navIcon('reminders','✉'), 'Reminders', overdue+' overdue')}${tab('reservations', navIcon('reservations','🔖'), 'Reservations', ready+' ready')}</div></div>`;
 }
 function qlink(ico,title,sub,go){
   return `<div class="card qlink" onclick="route='${go}';render()"><div class="ico">${ico}</div><h4>${esc(title)}</h4><p>${esc(sub)}</p></div>`;
@@ -26863,7 +26860,7 @@ const GUIDE_SECTIONS = [
   {h:"Circulation", ic:"swap", b:"Issue and return titles by typing, picking or scanning. Several titles can be issued or returned at once, and the loan log can be printed by member, item or date range. Returning as Missing updates the book and the loan."},
   {h:"Reading Challenges", ic:"book", b:"Students only. Staff set a goal (e.g. 5 different books) for a date window, for every class or chosen classes. Progress is worked out from returned loans, so nothing is ticked by hand; lost books and repeat borrows of one title do not count. Badges show progress (Started, Halfway, Goal reached, Super reader at double the goal). Print the standings, one sheet per class for teachers, or certificates for everyone who reached the goal. A bell notice tells staff when students reach the goal."},
   {h:"Reservations", ic:"book", b:"Place a hold on a title that is out. It is fulfilled when the title is returned."},
-  {h:"Reminder Log", ic:"bell", b:"Every overdue loan with Log reminder and WhatsApp reminder buttons (to the borrower, or the class teacher for students)."},
+  {h:"Reminder Log", ic:"bell", b:"On Home this sits in the Follow-ups tile with Reservations (use the tabs to switch). Every overdue loan with Log reminder and WhatsApp reminder buttons (to the borrower, or the class teacher for students)."},
   {h:"Register", ic:"checklist", b:"Desk sign-ins and class visits in one log. Batch check-in stages students or whole classes; Batch check-out lists who is still signed in. Edit an entry to add discipline notes."},
   {h:"Schedule", ic:"calendar", b:"Five tabs: Weekly schedule (library visits), Class timetable (import from Excel, bell schedules, cell edits), Staff timetable, Teachers, and Emergency fix (adjust a single day when a teacher is absent, without changing the normal week). Auto-build creates the library schedule from the timetables."},
   {h:"Feedback", ic:"chat", b:"Suggestions, complaints and requests with a New / In review / Resolved workflow."},
@@ -28489,10 +28486,10 @@ function render(){
     case 'users': html = pageUsers(); break;
     case 'equipment': html = pageEquipment(); break;
     case 'circulation': html = pageCirculation() + pageCirculationTable(); break;
-    case 'reservations': html = pageReservations(); break;
+    case 'reservations': html = followupTabsHtml('reservations') + pageReservations(); break;
     case 'challenges': html = pageChallenges(); break;
     case 'memberProfile': html = pageMemberProfile(); break;
-    case 'reminders': html = pageReminders(); break;
+    case 'reminders': html = followupTabsHtml('reminders') + pageReminders(); break;
     case 'register': html = pageRegister(); break;
     case 'schedule': html = pageSchedule(); break;
     case 'feedback': html = pageFeedback(); break;
