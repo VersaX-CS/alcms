@@ -3773,6 +3773,15 @@ input[type="password"]::-webkit-credentials-auto-fill-button, input[type="passwo
 .qlink{ padding:16px; cursor:pointer; transition:transform .12s, box-shadow .12s;}
 .qlink:hover{ transform:translateY(-2px); box-shadow:0 10px 24px rgba(0,0,0,.12);}
 .qlink .ico{ font-size:20px;}
+/* Paired tile: two pages share ONE home tile (stacked halves), each keeping its own live count */
+.qpair{ padding:0; cursor:default; display:flex; flex-direction:column;}
+.qpair:hover{ transform:none;}
+.qhalf{ flex:1; display:flex; align-items:center; gap:10px; padding:11px 16px; cursor:pointer; transition:background .12s;}
+.qhalf + .qhalf{ border-top:1px solid var(--line);}
+.qhalf:hover, .qhalf:focus-visible{ background:rgba(31,58,46,.07); outline:none;}
+html[data-theme="dark"] .qhalf:hover, html[data-theme="dark"] .qhalf:focus-visible{ background:rgba(255,255,255,.07);}
+.qhalf h4{ margin:0;}
+.qhalf p{ margin:2px 0 0;}
 .qlink h4{ font-size:14px; margin-top:8px;}
 .qlink p{ font-size:11.5px; color:var(--muted); margin:4px 0 0;}
 .activity-row{ display:flex; gap:10px; padding:9px 0; border-bottom:1px solid #efe8d4; font-size:12.5px; align-items:center;}
@@ -8345,7 +8354,7 @@ function restartOutstandingSummaryTimer(){
   outstandingSummaryTimer = setInterval(checkOutstandingSummaryAlert, ms);
 }
 restartOutstandingSummaryTimer();
-setInterval(()=>{ try{ processOverdueStrikes(); }catch(e){ console.warn('Overdue strike check failed', e); } try{ processSuspensionLifts(); }catch(e){ console.warn('Suspension lift check failed', e); } try{ checkSuspensionHeadsUp(); }catch(e){ console.warn('Suspension heads-up failed', e); } try{ checkWeeklyReportNudge(); }catch(e){ console.warn('Weekly report nudge failed', e); } try{ checkExamReminders(); }catch(e){ console.warn('Exam reminder check failed', e); } checkScheduleAlerts(); checkStaffScheduleAlerts(); checkReminderAlerts(); checkNearOverdueAlerts(); checkFeedbackAlerts(); checkCheckoutReminderAlerts(); if(typeof updateCalendarFabAttention==='function') updateCalendarFabAttention(); }, 20000);
+setInterval(()=>{ try{ processOverdueStrikes(); }catch(e){ console.warn('Overdue strike check failed', e); } try{ processSuspensionLifts(); }catch(e){ console.warn('Suspension lift check failed', e); } try{ checkSuspensionHeadsUp(); }catch(e){ console.warn('Suspension heads-up failed', e); } try{ checkWeeklyReportNudge(); }catch(e){ console.warn('Weekly report nudge failed', e); } try{ checkChallengeGoals(); }catch(e){ console.warn('Challenge check failed', e); } try{ checkExamReminders(); }catch(e){ console.warn('Exam reminder check failed', e); } checkScheduleAlerts(); checkStaffScheduleAlerts(); checkReminderAlerts(); checkNearOverdueAlerts(); checkFeedbackAlerts(); checkCheckoutReminderAlerts(); if(typeof updateCalendarFabAttention==='function') updateCalendarFabAttention(); }, 20000);
 
 /* ================= navigation ================= */
 const NAV = [
@@ -8583,6 +8592,7 @@ const SVG_ICONS = {
   catalogue: svgIco(`<path d="M12 6.5c-2-1.5-5-2-8-1v12.5c3-1 6-.5 8 1c2-1.5 5-2 8-1V5.5c-3-1-6-.5-8 1z"/><path d="M12 6.5v12.5"/>`),
   users: svgIco(`<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="17" cy="9" r="2.3"/><path d="M15.3 14.2c2.7.4 4.2 2.4 4.2 5.8"/>`),
   equipment: svgIco(`<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.8 2.8-2-2z"/>`),
+  challenges: svgIco(`<path d="M8 4h8v5a4 4 0 0 1-8 0V4z"/><path d="M8 6H5.5a1.5 1.5 0 0 0 0 4H8"/><path d="M16 6h2.5a1.5 1.5 0 0 1 0 4H16"/><path d="M12 13v4"/><path d="M8.5 20h7"/><path d="M10 17h4"/>`),
   circulation: svgIco(`<path d="M4.5 12a7.5 7.5 0 0 1 13-5"/><path d="M20 3.5V8h-4.5"/><path d="M19.5 12a7.5 7.5 0 0 1-13 5"/><path d="M4 20.5V16h4.5"/>`),
   reservations: svgIco(`<path d="M6 4h12v16l-6-4-6 4V4z"/>`),
   reminders: svgIco(`<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M4 7l8 6 8-6"/>`),
@@ -8635,54 +8645,54 @@ function getPinIcon(){
 const ICON_PACKS = {
   line: {label:'Line Icons (New)', icons:{
     // Cohesive outline/line-icon system (see SVG_ICONS above) - clean single-stroke aesthetic
-    analytics:SVG_ICONS.analytics, dashboard:SVG_ICONS.dashboard, catalogue:SVG_ICONS.catalogue, users:SVG_ICONS.users, equipment:SVG_ICONS.equipment, circulation:SVG_ICONS.circulation, reservations:SVG_ICONS.reservations, reminders:SVG_ICONS.reminders, register:SVG_ICONS.register, schedule:SVG_ICONS.schedule, feedback:SVG_ICONS.feedback, setup:SVG_ICONS.setup, settings:SVG_ICONS.settings, security:SVG_ICONS.security, activitylog:SVG_ICONS.activitylog, backup:SVG_ICONS.backup, guide:SVG_ICONS.guide, about:SVG_ICONS.about, account:SVG_ICONS.account,
+    analytics:SVG_ICONS.analytics, dashboard:SVG_ICONS.dashboard, catalogue:SVG_ICONS.catalogue, users:SVG_ICONS.users, equipment:SVG_ICONS.equipment, challenges:SVG_ICONS.challenges, circulation:SVG_ICONS.circulation, reservations:SVG_ICONS.reservations, reminders:SVG_ICONS.reminders, register:SVG_ICONS.register, schedule:SVG_ICONS.schedule, feedback:SVG_ICONS.feedback, setup:SVG_ICONS.setup, settings:SVG_ICONS.settings, security:SVG_ICONS.security, activitylog:SVG_ICONS.activitylog, backup:SVG_ICONS.backup, guide:SVG_ICONS.guide, about:SVG_ICONS.about, account:SVG_ICONS.account,
     search:MICROSOFT_SEARCH_ICON,
   }},
   minimal: {label:'Minimal (default)', icons:{
     // Pure geometric/symbol characters - consistent outline/minimal style throughout
-    analytics:'◔',dashboard:'▤',catalogue:'▥',users:'⚇',equipment:'▧',circulation:'⇄',reservations:'⚑',reminders:'✉',register:'✎',schedule:'▦',feedback:'✎',setup:'⚙',settings:'◐',security:'⛨',activitylog:'▨',backup:'⟲',guide:'❖',about:'ⓘ',account:'◯',
+    challenges:'☆',analytics:'◔',dashboard:'▤',catalogue:'▥',users:'⚇',equipment:'▧',circulation:'⇄',reservations:'⚑',reminders:'✉',register:'✎',schedule:'▦',feedback:'✎',setup:'⚙',settings:'◐',security:'⛨',activitylog:'▨',backup:'⟲',guide:'❖',about:'ⓘ',account:'◯',
     email:'✉',whatsapp:'◉',call:'☏',query:'✎',camera:'▢',
     search:MICROSOFT_SEARCH_ICON,tips:'✦',rocket:'▲',
   }},
   emoji: {label:'Emoji', icons:{
     // Bright, colorful emoji throughout - consistent modern style
-    analytics:'📈',dashboard:'📊',catalogue:'📚',users:'👥',equipment:'🧰',circulation:'🔄',reservations:'🔖',reminders:'📨',register:'📝',schedule:'🗓️',feedback:'💬',setup:'🛠️',settings:'⚙️',security:'🔐',activitylog:'📜',backup:'☁️',guide:'📖',about:'ℹ️',account:'👤',
+    challenges:'🏆',analytics:'📈',dashboard:'📊',catalogue:'📚',users:'👥',equipment:'🧰',circulation:'🔄',reservations:'🔖',reminders:'📨',register:'📝',schedule:'🗓️',feedback:'💬',setup:'🛠️',settings:'⚙️',security:'🔐',activitylog:'📜',backup:'☁️',guide:'📖',about:'ℹ️',account:'👤',
     email:'📧',whatsapp:'💚',call:'☎️',query:'📮',camera:'📸',
     search:MICROSOFT_SEARCH_ICON,tips:'💡',rocket:'🚀',
   }},
   outline: {label:'Outline', icons:{
     // Clean outline/stroke style - consistent thin-line aesthetic throughout
-    analytics:'△',dashboard:'▢',catalogue:'▭',users:'⚇',equipment:'▧',circulation:'↺',reservations:'◇',reminders:'✎',register:'▤',schedule:'▦',feedback:'◫',setup:'✦',settings:'✧',security:'◈',activitylog:'▥',backup:'↻',guide:'▣',about:'○',account:'◯',
+    challenges:'☆',analytics:'△',dashboard:'▢',catalogue:'▭',users:'⚇',equipment:'▧',circulation:'↺',reservations:'◇',reminders:'✎',register:'▤',schedule:'▦',feedback:'◫',setup:'✦',settings:'✧',security:'◈',activitylog:'▥',backup:'↻',guide:'▣',about:'○',account:'◯',
     email:'▷',whatsapp:'◉',call:'◐',query:'✎',camera:'▢',
     search:MICROSOFT_SEARCH_ICON,tips:'☼',rocket:'▲',
   }},
   bold: {label:'Bold Symbols', icons:{
     // Bold, solid filled symbols - consistent thick/bold aesthetic throughout
-    analytics:'✦',dashboard:'⬢',catalogue:'⬛',users:'⬟',equipment:'⬫',circulation:'⬈',reservations:'⬇',reminders:'⬗',register:'⬖',schedule:'⬔',feedback:'⬕',setup:'⬌',settings:'⬍',security:'⬎',activitylog:'⬏',backup:'⬐',guide:'⬒',about:'⬓',account:'⬑',
+    challenges:'★',analytics:'✦',dashboard:'⬢',catalogue:'⬛',users:'⬟',equipment:'⬫',circulation:'⬈',reservations:'⬇',reminders:'⬗',register:'⬖',schedule:'⬔',feedback:'⬕',setup:'⬌',settings:'⬍',security:'⬎',activitylog:'⬏',backup:'⬐',guide:'⬒',about:'⬓',account:'⬑',
     email:'⬚',whatsapp:'⬞',call:'⬝',query:'⬜',camera:'◼',
     search:MICROSOFT_SEARCH_ICON,tips:'◾',rocket:'◻',
   }},
   classic: {label:'Classic Serif', icons:{
     // Classic serif/decorative style - consistent ornate aesthetic throughout
-    analytics:'✚',dashboard:'☰',catalogue:'❦',users:'ⱴ',equipment:'❊',circulation:'∞',reservations:'❀',reminders:'✍',register:'✎',schedule:'☷',feedback:'✒',setup:'⚒',settings:'☸',security:'♜',activitylog:'❁',backup:'☂',guide:'☘',about:'✦',account:'☺',
+    challenges:'✪',analytics:'✚',dashboard:'☰',catalogue:'❦',users:'ⱴ',equipment:'❊',circulation:'∞',reservations:'❀',reminders:'✍',register:'✎',schedule:'☷',feedback:'✒',setup:'⚒',settings:'☸',security:'♜',activitylog:'❁',backup:'☂',guide:'☘',about:'✦',account:'☺',
     email:'✎',whatsapp:'☏',call:'☏',query:'❧',camera:'◎',
     search:MICROSOFT_SEARCH_ICON,tips:'☀',rocket:'➤',
   }},
   duotone: {label:'Duotone Squares', icons:{
     // Geometric squares with fill patterns - consistent blocky aesthetic throughout
-    analytics:'◨',dashboard:'▦',catalogue:'▤',users:'▥',equipment:'⬒',circulation:'◫',reservations:'⬓',reminders:'▧',register:'▨',schedule:'▩',feedback:'◪',setup:'◩',settings:'◭',security:'◮',activitylog:'⬔',backup:'◱',guide:'◳',about:'◲',account:'◰',
+    challenges:'◆',analytics:'◨',dashboard:'▦',catalogue:'▤',users:'▥',equipment:'⬒',circulation:'◫',reservations:'⬓',reminders:'▧',register:'▨',schedule:'▩',feedback:'◪',setup:'◩',settings:'◭',security:'◮',activitylog:'⬔',backup:'◱',guide:'◳',about:'◲',account:'◰',
     email:'▧',whatsapp:'◨',call:'◧',query:'▨',camera:'▦',
     search:MICROSOFT_SEARCH_ICON,tips:'⬙',rocket:'⬚',
   }},
   nature: {label:'Nature', icons:{
     // Nature/flora theme - consistent organic/natural aesthetic throughout
-    analytics:'🌱',dashboard:'🍃',catalogue:'🌿',users:'🐿️',equipment:'🪵',circulation:'🍂',reservations:'🌰',reminders:'🌾',register:'🪶',schedule:'🌤️',feedback:'🦋',setup:'🌲',settings:'🪴',security:'🦉',activitylog:'🌼',backup:'🌦️',guide:'🍄',about:'🌻',account:'🐦',
+    challenges:'🏅',analytics:'🌱',dashboard:'🍃',catalogue:'🌿',users:'🐿️',equipment:'🪵',circulation:'🍂',reservations:'🌰',reminders:'🌾',register:'🪶',schedule:'🌤️',feedback:'🦋',setup:'🌲',settings:'🪴',security:'🦉',activitylog:'🌼',backup:'🌦️',guide:'🍄',about:'🌻',account:'🐦',
     email:'🍁',whatsapp:'🐝',call:'🐦',query:'🌾',camera:'🌷',
     search:MICROSOFT_SEARCH_ICON,tips:'🌞',rocket:'🌙',
   }},
   vintage: {label:'Vintage Decorative', icons:{
     // Vintage/antique decorative style - consistent classical aesthetic throughout
-    analytics:'❧',dashboard:'✥',catalogue:'❦',users:'ⵁ',equipment:'⚒',circulation:'∞',reservations:'❃',reminders:'✒',register:'✎',schedule:'⌛',feedback:'❝',setup:'⚙',settings:'✺',security:'♜',activitylog:'❡',backup:'☔',guide:'☙',about:'✦',account:'☺',
+    challenges:'✶',analytics:'❧',dashboard:'✥',catalogue:'❦',users:'ⵁ',equipment:'⚒',circulation:'∞',reservations:'❃',reminders:'✒',register:'✎',schedule:'⌛',feedback:'❝',setup:'⚙',settings:'✺',security:'♜',activitylog:'❡',backup:'☔',guide:'☙',about:'✦',account:'☺',
     email:'✎',whatsapp:'☏',call:'☏',query:'❧',camera:'◎',
     search:MICROSOFT_SEARCH_ICON,tips:'☀',rocket:'⤒',
   }},
@@ -9827,7 +9837,7 @@ function bindSearchSelectFields(fields){
       matches = words.length ? opts.filter(o=>{ const hay = o.toLowerCase(); return words.every(w=>hay.includes(w)); }) : opts;
       activeIndex = (words.length && matches.length) ? 0 : -1; // typed something → first result is pre-highlighted
       sugg.innerHTML = matches.length
-        ? matches.slice(0,50).map((o,i)=>`<div class="sugg-item" data-i="${i}">${esc(o)}</div>`).join('')
+        ? matches.slice(0,50).map((o,i)=>`<div class="sugg-item" data-i="${i}" role="option">${esc(o)}</div>`).join('') + (matches.length>50 ? '<div class="sugg-item" aria-hidden="true" style="color:var(--muted);font-size:11.5px;pointer-events:none">Showing the first 50 — keep typing to narrow down</div>' : '')
         : `<div class="sugg-item" style="color:var(--muted)">No match for "${esc(input.value)}"</div>`;
       // Same containing-block problem as bindQuickPicker (see its openSuggestions() comment) —
       // detach to <body> while open so this list also lands directly under the input.
@@ -9979,31 +9989,39 @@ function bindQuickPicker(id, {items, formatSuggestion, formatPicked, onPick, onP
   const wrapEl = document.getElementById('qp_'+id);
   const suggHome = sugg.parentElement; // put it back here once closed, so re-rendering the page doesn't leave an orphaned copy on <body>
   sugg.dataset.qpInputId = input.id; // lets repositionOpenSuggestionPanels() find its anchor while open
-  let selected = null, selectedList = [], matches = [], activeIndex = -1, lastAnchor = -1;
+  let selected = null, selectedList = [], matches = [], activeIndex = -1, lastAnchor = -1, truncated = false;
   const checked = new Map();
+  // Screen-reader semantics: the box is a combobox, the panel a listbox, rows are options.
+  input.setAttribute('role','combobox'); input.setAttribute('aria-autocomplete','list'); input.setAttribute('aria-expanded','false'); input.setAttribute('aria-controls', sugg.id);
+  sugg.setAttribute('role','listbox'); if(multi) sugg.setAttribute('aria-multiselectable','true');
   function openSuggestions(){
     // Detach to <body> while open so it is positioned against the real viewport (themed .card
     // ancestors with backdrop-filter would otherwise become the containing block).
     document.body.appendChild(sugg);
     sugg.classList.add('show');
+    input.setAttribute('aria-expanded','true');
     positionFloatingPanel(sugg, input, {matchWidth:true});
   }
   function closeSuggestions(){
     sugg.classList.remove('show');
+    input.setAttribute('aria-expanded','false'); input.removeAttribute('aria-activedescendant');
     checked.clear();
     if(sugg.parentElement !== suggHome) suggHome.appendChild(sugg);
   }
   function paint(){
     const st = sugg.scrollTop;
     if(!matches.length){ sugg.innerHTML = `<div class="sugg-item" style="color:var(--muted)">No match for "${esc(input.value)}"</div>`; return; }
-    sugg.innerHTML = matches.map((it,i)=>`<div class="sugg-item${multi?' multi':''}${checked.has(it.id)?' checked':''}${i===activeIndex?' active':''}" data-i="${i}">${multi?'<span class="sg-cb" data-cb="1">✓</span>':''}<span class="sg-txt"><b>${esc(it.id)}</b> — ${esc(it.label)}</span></div>`).join('')
-      + (multi? `<div class="sugg-foot"><span>${checked.size? checked.size+' selected' : 'Tick boxes or Ctrl+click for several'}</span><button type="button" data-commit="1" ${checked.size?'':'disabled'}>Use selected</button></div>` : '');
+    sugg.innerHTML = matches.map((it,i)=>`<div class="sugg-item${multi?' multi':''}${checked.has(it.id)?' checked':''}${i===activeIndex?' active':''}" data-i="${i}" role="option" id="${sugg.id}_o${i}" aria-selected="${multi? checked.has(it.id) : i===activeIndex}">${multi?'<span class="sg-cb" data-cb="1">✓</span>':''}<span class="sg-txt"><b>${esc(it.id)}</b> — ${esc(it.label)}</span></div>`).join('')
+      + (truncated ? '<div class="sugg-item" aria-hidden="true" style="color:var(--muted);font-size:11.5px;pointer-events:none">Showing the first 25 — keep typing to narrow down</div>' : '')
+      + (multi? `<div class="sugg-foot"><span>${checked.size? checked.size+' selected' : (isFinePointer() ? 'Tick boxes or Ctrl+click for several' : 'Tap the boxes to choose several')}</span><button type="button" data-commit="1" ${checked.size?'':'disabled'}>Use selected</button></div>` : '');
     sugg.scrollTop = st;
+    if(activeIndex>=0) input.setAttribute('aria-activedescendant', sugg.id+'_o'+activeIndex);
     if(sugg.classList.contains('show')) positionFloatingPanel(sugg, input, {matchWidth:true});
   }
   function setActive(i){
     activeIndex = i;
-    [...sugg.querySelectorAll('.sugg-item')].forEach((el,k)=> el.classList.toggle('active', k===i));
+    [...sugg.querySelectorAll('.sugg-item')].forEach((el,k)=>{ el.classList.toggle('active', k===i); if(!multi && el.hasAttribute('role')) el.setAttribute('aria-selected', String(k===i)); });
+    input.setAttribute('aria-activedescendant', sugg.id+'_o'+i);
     const el = sugg.querySelector('.sugg-item[data-i="'+i+'"]'); if(el) el.scrollIntoView({block:'nearest'});
   }
   function toggleItem(it){ if(checked.has(it.id)) checked.delete(it.id); else checked.set(it.id, it); }
@@ -10029,10 +10047,12 @@ function bindQuickPicker(id, {items, formatSuggestion, formatPicked, onPick, onP
     const q = input.value.trim().toLowerCase();
     if(!q){ closeSuggestions(); sugg.innerHTML=''; matches=[]; activeIndex=-1; return; }
     const exact = items.find(it=> it.id.toLowerCase()===q);
-    matches = exact ? [exact] : smartFilter(items, q, it=> it.id+' '+it.label, 25);
+    matches = exact ? [exact] : smartFilter(items, q, it=> it.id+' '+it.label, 26);
+    truncated = matches.length > 25; if(truncated) matches = matches.slice(0,25);
     activeIndex = matches.length ? 0 : -1;
     paint();
     openSuggestions();
+    announce(matches.length ? matches.length+(truncated?'+':'')+' result'+(matches.length===1?'':'s')+'. Use the arrow keys, then Enter.' : 'No match');
     if(exact && matches.length===1){
       if(selected && selected.id===exact.id && selectedList.length===1) closeSuggestions(); else pick(exact);
     }
@@ -10116,6 +10136,13 @@ window.addEventListener('resize', repositionOpenSuggestionPanels);
 /* ================= AUTO-FOCUS THE MAIN ENTRY BOX =================
    Desktop / mouse devices only (on a phone or tablet, focusing a box pops the on-screen keyboard
    open before the person has even looked at the page). */
+/* Screen-reader announcements (polite live region) for result counts and selections. */
+function announce(msg){
+  let el = document.getElementById('srLive');
+  if(!el){ el = document.createElement('div'); el.id='srLive'; el.setAttribute('role','status'); el.setAttribute('aria-live','polite');
+    el.style.cssText='position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden'; document.body.appendChild(el); }
+  el.textContent = ''; setTimeout(()=>{ el.textContent = msg; }, 60);
+}
 /* After an issue/return/batch action the page re-renders; put the cursor back in the first box of that flow. */
 function refocusDesk(sel){
   if(!isFinePointer()) return;
@@ -10146,10 +10173,22 @@ function attachResultNav(input, o){
   const panel = ()=> typeof o.panel==='function' ? o.panel() : o.panel;
   const rows = ()=>{ const p = panel(); return p ? [...p.querySelectorAll(o.rows)] : []; };
   const cur = ()=> rows().findIndex(r=>r.classList.contains('active'));
-  const paint = i=>{ const r = rows(); r.forEach((el,k)=> el.classList.toggle('active', k===i)); if(r[i]) r[i].scrollIntoView({block:'nearest'}); };
+  let rnSeq = 0;
+  input.setAttribute('role','combobox'); input.setAttribute('aria-autocomplete','list'); input.setAttribute('aria-expanded','false');
+  const paint = i=>{
+    const r = rows();
+    r.forEach((el,k)=>{ el.classList.toggle('active', k===i); if(!el.id) el.id = 'rn'+(++rnSeq)+'_'+Math.random().toString(36).slice(2,6); el.setAttribute('role','option'); el.setAttribute('aria-selected', String(k===i)); });
+    if(r[i]){ r[i].scrollIntoView({block:'nearest'}); input.setAttribute('aria-activedescendant', r[i].id); }
+    input.setAttribute('aria-expanded', r.length ? 'true' : 'false');
+  };
   let navigated = false;
   const p0 = panel();
-  if(p0 && window.MutationObserver) new MutationObserver(()=>{ if(rows().length && cur()<0){ navigated = false; paint(0); } }).observe(p0, {childList:true});
+  if(p0) p0.setAttribute('role','listbox');
+  if(p0 && window.MutationObserver) new MutationObserver(()=>{
+    const n = rows().length;
+    if(n && cur()<0){ navigated = false; paint(0); announce(n+' result'+(n===1?'':'s')+'. Use the arrow keys, then Enter.'); }
+    else if(!n){ input.setAttribute('aria-expanded','false'); input.removeAttribute('aria-activedescendant'); }
+  }).observe(p0, {childList:true});
   input.addEventListener('input', ()=>{ navigated = false; });
   input.addEventListener('keydown', e=>{
     if(e.key==='Escape' && input.value){ // first Esc clears what was typed (and closes the results); Esc on an empty box keeps its old behaviour
@@ -10206,22 +10245,22 @@ function makeMultiSelect(host, o){
   const btn = host.querySelector('.msel-btn'), txt = host.querySelector('.msel-txt');
   btn.id = (host.id || ('msel'+Math.random().toString(36).slice(2,8))) + '_btn';
   const panel = document.createElement('div');
-  panel.className = 'suggestions msel-panel'; panel.dataset.qpInputId = btn.id; panel.setAttribute('role','listbox'); panel.tabIndex = -1;
+  panel.className = 'suggestions msel-panel'; panel.dataset.qpInputId = btn.id; panel.setAttribute('role','listbox'); panel.setAttribute('aria-multiselectable','true'); panel.tabIndex = -1;
   panel.innerHTML = `${options.length>8? '<input type="text" class="msel-q" placeholder="Filter…" autocomplete="off">':''}<div class="msel-list"></div><div class="sugg-foot"><span class="msel-count"></span><span><button type="button" class="ghost" data-clear="1">Clear</button> <button type="button" data-done="1">Done</button></span></div>`;
   const listEl = panel.querySelector('.msel-list'), qEl = panel.querySelector('.msel-q'), countEl = panel.querySelector('.msel-count');
   const pre = o.label ? o.label+': ' : '';
   const sync = ()=>{
     txt.textContent = vals.size===0 ? (o.label ? o.label+': All' : (o.placeholder||'Select…')) : vals.size===1 ? pre+labelOf([...vals][0]) : pre+vals.size+' selected';
     btn.classList.toggle('has-value', vals.size>0);
-    countEl.textContent = vals.size ? vals.size+' selected' : 'Click or Ctrl+click to tick';
+    countEl.textContent = vals.size ? vals.size+' selected' : (isFinePointer() ? 'Click or Ctrl+click to tick' : 'Tap to tick');
   };
   const paint = ()=>{
     const st = panel.scrollTop;
-    listEl.innerHTML = shown.length ? shown.map((x,i)=>`<div class="sugg-item multi${vals.has(x.value)?' checked':''}${i===active?' active':''}" role="option" data-i="${i}"><span class="sg-cb">✓</span><span class="sg-txt">${esc(x.label)}</span></div>`).join('')
+    listEl.innerHTML = shown.length ? shown.map((x,i)=>`<div class="sugg-item multi${vals.has(x.value)?' checked':''}${i===active?' active':''}" role="option" aria-selected="${vals.has(x.value)}" data-i="${i}"><span class="sg-cb">✓</span><span class="sg-txt">${esc(x.label)}</span></div>`).join('')
       : `<div class="sugg-item" style="color:var(--muted)">No match</div>`;
     sync(); panel.scrollTop = st;
   };
-  const fire = ()=>{ sync(); if(o.onChange) o.onChange([...vals]); };
+  const fire = ()=>{ sync(); announce(vals.size+' selected'); if(o.onChange) o.onChange([...vals]); };
   const toggle = v=>{ vals.has(v) ? vals.delete(v) : vals.add(v); };
   const isOpen = ()=> panel.classList.contains('show');
   const place = ()=>{ panel.style.minWidth = Math.max(btn.offsetWidth, 180)+'px'; positionFloatingPanel(panel, btn, {}); };
@@ -11279,7 +11318,7 @@ function openReportModal(){
         <div class="hint">Week 1 is the week containing the term start date. The same number in both boxes gives one week (e.g. Week 5); 3 to 7 gives Weeks 3–7.</div>`;
     } else if(p==='WEEK'){
       const wk = termWeekLabel(periodBounds('WEEK').from, periodBounds('WEEK').to);
-      area.innerHTML = wk ? `<div class="hint">This week is <strong>${esc(wk)}</strong> of the term.</div>` : `<div class="hint">Set the term start date in Setup (or use "Term week(s)…") and the report will be labelled by term week.</div>`;
+      area.innerHTML = wk ? `<div class="hint">This week is <strong>${esc(wk)}</strong> of the term.</div>` : `<div class="hint">Set the term start date in Setup → Academic term &amp; session (or use "Term week(s)…") and the report will be labelled by term week.</div>`;
     } else { area.innerHTML=''; }
   }
   renderExtra();
@@ -13014,14 +13053,13 @@ function pageHome(){
     ${qlink(navIcon('catalogue','▥'),'Catalogue', titlesInCatalogue+' titles on the shelf','catalogue')}
     ${qlink(navIcon('users','👥'),'Members', activeMembersHome+' active members','users')}
     ${qlink(navIcon('circulation','⇄'),'Circulation', t.filter(x=>txnStatus(x)!=='RETURNED').length+' active loans','circulation')}
-    ${qlink(navIcon('reminders','✉'),'Reminders', overdue+' overdue right now','reminders')}
+    ${qpair([navIcon('reminders','✉'),'Reminders', overdue+' overdue right now','reminders'], [navIcon('reservations','🔖'),'Reservations', DB.reservations.filter(r=>r.status==='READY').length+' ready for pickup','reservations'])}
     ${qlink(navIcon('register','✎'),'Register', DB.registerLog.length+' logged visits','register')}
     ${qlink(navIcon('feedback','💬'),'Feedback', DB.feedback.filter(f=>f.status==='NEW').length+' new items','feedback')}
     ${qlink(navIcon('analytics','◔'),'Analytics', 'Trends & reports','analytics')}
     ${qlink(navIcon('schedule','▦'),'Schedule', 'Weekly timetable','schedule')}
     ${qlink(navIcon('equipment','🧰'),'Assets & Equipment', 'Non-book inventory','equipment')}
-    ${qlink(navIcon('challenges','🏆'),'Reading Challenges', (DB.challenges||[]).filter(c=>challengeStatus(c)==='ACTIVE').length+' running','challenges')}
-    ${qlink(navIcon('reservations','🔖'),'Reservations', DB.reservations.filter(r=>r.status==='READY').length+' ready for pickup','reservations')}
+    ${qlink(navIcon('challenges',SVG_ICONS.challenges),'Reading Challenges', (DB.challenges||[]).filter(c=>challengeStatus(c)==='ACTIVE').length+' running','challenges')}
     ${qlink(navIcon('setup','⚙'),'Setup', isAdmin()? 'Configure the system':'Admin only','setup')}
     ${qlink(navIcon('settings','◐'),'Personalization', 'Appearance & fonts','settings')}
     ${qlink(navIcon('security','⛨'),'Privacy & Security', 'Admin key & lockout','security')}
@@ -13036,6 +13074,10 @@ function pageHome(){
 function dismissHomeAlert(key){
   homeAlertsDismissed[key] = todayISO();
   render();
+}
+function qpair(a, b){
+  const half = x=>`<div class="qhalf" role="link" tabindex="0" onclick="route='${x[3]}';render()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();route='${x[3]}';render();}"><div class="ico">${x[0]}</div><div><h4>${esc(x[1])}</h4><p>${esc(x[2])}</p></div></div>`;
+  return `<div class="card qlink qpair">${half(a)}${half(b)}</div>`;
 }
 function qlink(ico,title,sub,go){
   return `<div class="card qlink" onclick="route='${go}';render()"><div class="ico">${ico}</div><h4>${esc(title)}</h4><p>${esc(sub)}</p></div>`;
@@ -13358,7 +13400,7 @@ function analyticsRange(){
   else if(p.mode==='TERM'){
     const ts = DB.setup.currentTermStart ? dm(DB.setup.currentTermStart) : null, te = DB.setup.currentTermEnd ? dm(DB.setup.currentTermEnd) : null;
     if(ts && te){ from = ts; to = te; label = (DB.setup.currentTerm||'Current term')+' ('+fd(from)+' – '+fd(to)+')'; }
-    else { to = today; from = addDays(today,-89); label = 'Last 90 days'; note = 'Term dates are not set in Setup, so the last 90 days are shown.'; }
+    else { to = today; from = addDays(today,-89); label = 'Last 90 days'; note = 'Term dates are not set (Setup → Academic term & session), so the last 90 days are shown.'; }
     unit = 'week';
   } else if(p.mode==='CUSTOM'){
     from = p.from ? dm(p.from) : addDays(today,-29); to = p.to ? dm(p.to) : today;
@@ -17080,7 +17122,12 @@ function challengeStandings(ch){
   });
   const rows = students.map(u=>({id:u.id, name:u.name, cls:u.cls||'', n:(titles[u.id]||new Set()).size}))
     .sort((a,b)=>b.n-a.n || String(a.name).localeCompare(String(b.name)));
-  rows.forEach(r=>{ r.done = r.n >= ch.goal; r.pct = Math.min(100, Math.round(r.n/ch.goal*100)); });
+  rows.forEach(r=>{
+    r.done = r.n >= ch.goal; r.pct = Math.min(100, Math.round(r.n/ch.goal*100));
+    // Badge tiers: started → halfway → goal reached → double the goal
+    r.badge = r.n >= ch.goal*2 ? '🌟 Super reader' : r.done ? '🏆 Goal reached' : r.pct >= 50 ? '🥈 Halfway' : r.n > 0 ? '🌱 Started' : '';
+    r.badgeText = r.badge.replace(/^\S+\s/, '');
+  });
   let rank = 0, prev = null;
   rows.forEach((r,i)=>{ if(r.n!==prev){ rank = i+1; prev = r.n; } r.rank = r.n>0 ? rank : ''; });   // tied scores share a rank
   return rows;
@@ -17098,6 +17145,8 @@ function pageChallenges(){
         <div class="hint">${esc(fmtDate(ch.start))} – ${esc(fmtDate(ch.end))} · goal <strong>${ch.goal}</strong> different book${ch.goal===1?'':'s'} · ${ch.classes&&ch.classes.length? esc(ch.classes.join(', ')) : 'all classes'}${ch.reward? ' · 🎁 '+esc(ch.reward):''}</div></div>
         <div class="panel-head-actions">
           <button class="btn secondary small" onclick="printChallenge('${esc(ch.id)}')">🖨 Print standings</button>
+          <button class="btn secondary small" onclick="printChallengeClassSheets('${esc(ch.id)}')">🖨 Class sheets</button>
+          ${isStaff()? `<button class="btn secondary small" onclick="printChallengeCertificates('${esc(ch.id)}')">🎓 Certificates</button>` : ''}
           ${isStaff()? `<button class="btn secondary small" onclick="openChallengeModal('${esc(ch.id)}')">Edit</button>` : ''}
           ${isStaff() && st==='ACTIVE' ? `<button class="btn secondary small" onclick="endChallengeNow('${esc(ch.id)}')">End today</button>` : ''}
           ${isAdmin()? `<button class="btn danger small" onclick="deleteChallenge('${esc(ch.id)}')">Delete</button>` : ''}
@@ -17105,7 +17154,7 @@ function pageChallenges(){
       <div style="display:flex;gap:18px;flex-wrap:wrap;margin:6px 0 10px;font-size:13px">
         <div><strong>${rows.length}</strong> students taking part</div><div><strong>${readers}</strong> have started</div><div><strong style="color:var(--forest)">${done}</strong> reached the goal</div></div>
       ${top.length ? `<div class="table-wrap"><table class="datatable"><thead><tr><th>#</th><th>Student</th><th>Class</th><th>Books</th><th style="width:34%">Progress</th></tr></thead><tbody>
-        ${top.map(r=>`<tr><td>${r.rank}</td><td>${esc(r.name)}</td><td>${esc(r.cls)}</td><td>${r.n}${r.done?' 🏆':''}</td>
+        ${top.map(r=>`<tr><td>${r.rank}</td><td>${esc(r.name)}</td><td>${esc(r.cls)}</td><td>${r.n} <span title="${esc(r.badgeText)}">${esc(r.badge.split(' ')[0]||'')}</span></td>
           <td><div style="height:8px;border-radius:6px;background:var(--line);overflow:hidden"><div style="height:100%;width:${r.pct}%;background:${r.done?'var(--forest)':'#B8863E'}"></div></div></td></tr>`).join('')}</tbody></table></div>`
         : `<div class="empty" style="padding:14px">No books returned yet in this window.</div>`}
     </div>`;
@@ -17167,8 +17216,56 @@ function printChallenge(id){
   printMultiSection('Reading challenge — '+ch.name, `${fmtDate(ch.start)} – ${fmtDate(ch.end)} · goal ${ch.goal} different book(s)${ch.reward?' · reward: '+ch.reward:''}`, [
     {heading:'Summary', kpis:[{label:'Students taking part', value:rows.length},{label:'Started reading', value:rows.filter(r=>r.n>0).length},{label:'Reached the goal', value:winners.length}]},
     {heading:'Reached the goal', columns:[{label:'#',get:r=>r.rank},{label:'Student',get:r=>r.name},{label:'Class',get:r=>r.cls},{label:'Books',get:r=>r.n}], rows:winners},
-    {heading:'All standings', columns:[{label:'#',get:r=>r.rank},{label:'Student',get:r=>r.name},{label:'Class',get:r=>r.cls},{label:'Books',get:r=>r.n},{label:'Progress',get:r=>r.pct+'%'}], rows:rows.filter(r=>r.n>0)},
+    {heading:'All standings', columns:[{label:'#',get:r=>r.rank},{label:'Student',get:r=>r.name},{label:'Class',get:r=>r.cls},{label:'Books',get:r=>r.n},{label:'Progress',get:r=>r.pct+'%'},{label:'Badge',get:r=>r.badgeText}], rows:rows.filter(r=>r.n>0)},
   ]);
+}
+/* One sheet per class for the class teacher: every student in the challenge, including those yet to start. */
+function printChallengeClassSheets(id){
+  const ch = (DB.challenges||[]).find(c=>c.id===id); if(!ch) return;
+  const rows = challengeStandings(ch), byCls = {};
+  rows.forEach(r=>{ (byCls[r.cls||'No class'] = byCls[r.cls||'No class'] || []).push(r); });
+  const sections = [];
+  Object.keys(byCls).sort().forEach(cls=>{
+    const g = byCls[cls].slice().sort((a,b)=>b.n-a.n || String(a.name).localeCompare(String(b.name)));
+    sections.push({heading:`${cls} — ${ch.name}`, kpis:[{label:'Students', value:g.length},{label:'Started', value:g.filter(r=>r.n>0).length},{label:'Reached the goal ('+ch.goal+')', value:g.filter(r=>r.done).length},{label:'Still to start', value:g.filter(r=>r.n===0).length}]});
+    sections.push({heading:`${cls} — students`, columns:[{label:'Student',get:r=>r.name},{label:'Books',get:r=>r.n},{label:'To go',get:r=>Math.max(0,ch.goal-r.n)},{label:'Progress',get:r=>r.pct+'%'},{label:'Badge',get:r=>r.badgeText||'Not started'}], rows:g});
+  });
+  if(!sections.length){ toast('No students are taking part'); return; }
+  printMultiSection('Class sheets — '+ch.name, `${fmtDate(ch.start)} – ${fmtDate(ch.end)} · goal ${ch.goal} different book(s)`, sections);
+}
+/* A landscape certificate page for every student who reached the goal. */
+function printChallengeCertificates(id){
+  if(!isStaff()) return requireStaff('print certificates');
+  const ch = (DB.challenges||[]).find(c=>c.id===id); if(!ch) return;
+  const winners = challengeStandings(ch).filter(r=>r.done);
+  if(!winners.length){ toast('No student has reached the goal yet'); return; }
+  printSetOrientation('landscape');
+  const h = PRINT_CTX.pageHeightPx, org = DB.setup.institutionName || 'School Library', logo = DB.setup.institutionLogo;
+  const who = (SESSION && SESSION.fullName) || 'Librarian';
+  $('#printArea').innerHTML = winners.map(w=>`<div class="print-page" style="height:${h}px;page-break-after:always;break-after:page;justify-content:center;align-items:center;text-align:center;border:6px double #1F3A2E;padding:24px;font-family:Georgia,'Times New Roman',serif;color:#1F3A2E">
+      ${logo? `<img src="${logo}" alt="" style="height:70px;margin-bottom:6px">` : ''}
+      <div style="font-size:20px;letter-spacing:2px;text-transform:uppercase">${esc(org)}</div>
+      <div style="font-size:42px;margin:14px 0 4px;font-weight:700">Certificate of Achievement</div>
+      <div style="font-size:16px;margin:10px 0">This certificate is proudly awarded to</div>
+      <div style="font-size:38px;font-style:italic;border-bottom:2px solid #B8863E;padding:0 40px 4px;margin-bottom:12px">${esc(w.name)}</div>
+      <div style="font-size:17px;max-width:80%;line-height:1.5">${esc(w.cls)? 'of '+esc(w.cls)+', ' : ''}for reading <strong>${w.n}</strong> different book${w.n===1?'':'s'} in the <strong>${esc(ch.name)}</strong> reading challenge (${esc(fmtDate(ch.start))} – ${esc(fmtDate(ch.end))}).</div>
+      ${ch.reward? `<div style="font-size:15px;margin-top:10px">🎁 ${esc(ch.reward)}</div>` : ''}
+      <div style="display:flex;justify-content:space-between;width:80%;margin-top:34px;font-size:13px"><div style="border-top:1px solid #1F3A2E;padding-top:4px;min-width:200px">${esc(who)}<br>Librarian</div><div style="border-top:1px solid #1F3A2E;padding-top:4px;min-width:200px">${esc(fmtDate(new Date()))}<br>Date</div></div>
+    </div>`).join('');
+  finishPrintOutput('Certificates_'+ch.name.replace(/\s+/g,'_'), false);
+}
+/* Bell notice (staff sessions) the first time a student reaches a challenge goal — one notice per batch. */
+function checkChallengeGoals(){
+  if(!SESSION || !DB || !Array.isArray(DB.challenges)) return;
+  if(typeof isStaff==='function' && !isStaff()) return;
+  DB.challenges.forEach(ch=>{
+    if(challengeStatus(ch)==='UPCOMING') return;
+    ch.notified = ch.notified || [];
+    const fresh = challengeStandings(ch).filter(r=>r.done && !ch.notified.includes(r.id));
+    if(!fresh.length) return;
+    fresh.forEach(r=>ch.notified.push(r.id));
+    pushNotification({type:'info', title:'Reading challenge goal reached', body:`${fresh.slice(0,3).map(r=>r.name).join(', ')}${fresh.length>3?' +'+(fresh.length-3)+' more':''} reached the goal in "${ch.name}"`, route:'challenges'});
+  });
 }
 /* ================= STOCK-TAKE =================
    Scan (or type) the accession numbers of everything physically on a shelf; Enter adds each one. Finish to see
@@ -25158,6 +25255,15 @@ function pageSetup(){
       <div class="field"><label>What to call this period</label><select id="setSessionLabel">${SESSION_LABEL_OPTIONS.map(o=>`<option ${((DB.setup.sessionLabel)||'Academic Session')===o?'selected':''}>${esc(o)}</option>`).join('')}</select></div>
       <div class="field"><label>${esc(DB.setup.sessionLabel||'Academic Session')}</label><select id="setSession">${academicSessionOptions().map(s=>`<option ${DB.setup.currentSession===s?'selected':''}>${s}</option>`).join('')}${!academicSessionOptions().includes(DB.setup.currentSession) && DB.setup.currentSession? `<option selected>${esc(DB.setup.currentSession)}</option>`:''}</select></div>
     </div>
+    <div class="field-row">
+      <div class="field"><label>Term start date</label><input type="date" id="setTermStart" value="${esc(DB.setup.currentTermStart||'')}"></div>
+      <div class="field"><label>Term end date</label><input type="date" id="setTermEnd" value="${esc(DB.setup.currentTermEnd||'')}"></div>
+    </div>
+    <div class="sub" style="font-size:11.5px;margin:-4px 0 10px">Week 1 is the week (Monday–Sunday) containing the term start date. Reports and Analytics are labelled by term week (e.g. Week 5, Weeks 3–7)${termWeekNumber(new Date()) ? ` — today falls in <strong>Week ${termWeekNumber(new Date())}</strong>` : ''}. Update both dates when you change the current term.</div>
+    <div class="field-row">
+      <div class="field"><label>${esc(DB.setup.sessionLabel||'Academic Session')} start date</label><input type="date" id="setSessStart" value="${esc(DB.setup.currentSessionStart||'')}"></div>
+      <div class="field"><label>${esc(DB.setup.sessionLabel||'Academic Session')} end date</label><input type="date" id="setSessEnd" value="${esc(DB.setup.currentSessionEnd||'')}"></div>
+    </div>
     <button class="btn secondary" onclick="saveAcademicPeriod()">Save term &amp; session</button>
   </div>
   <div class="card panel" id="closedDaysPanel">${renderClosedDaysPanel()}</div>
@@ -26755,7 +26861,7 @@ const GUIDE_SECTIONS = [
   {h:"Members", ic:"person", b:"Students and staff. Open a profile for Loans, Subjects, Visits, Fines and Reservations, or to print an ID card or the full history. Use Mark inactive (selected) at the end of a session; Archive restores or deletes for good."},
   {h:"Assets & Equipment", ic:"gear", b:"Track non-book assets (furniture, electronics and similar) by tag, with scan lookup, add, edit, print and export."},
   {h:"Circulation", ic:"swap", b:"Issue and return titles by typing, picking or scanning. Several titles can be issued or returned at once, and the loan log can be printed by member, item or date range. Returning as Missing updates the book and the loan."},
-  {h:"Reading Challenges", ic:"book", b:"Students only. Staff set a goal (e.g. 5 different books) for a date window, for every class or chosen classes. Progress is worked out from returned loans, so nothing is ticked by hand; lost books and repeat borrows of one title do not count. Print the standings or the list of students who reached the goal."},
+  {h:"Reading Challenges", ic:"book", b:"Students only. Staff set a goal (e.g. 5 different books) for a date window, for every class or chosen classes. Progress is worked out from returned loans, so nothing is ticked by hand; lost books and repeat borrows of one title do not count. Badges show progress (Started, Halfway, Goal reached, Super reader at double the goal). Print the standings, one sheet per class for teachers, or certificates for everyone who reached the goal. A bell notice tells staff when students reach the goal."},
   {h:"Reservations", ic:"book", b:"Place a hold on a title that is out. It is fulfilled when the title is returned."},
   {h:"Reminder Log", ic:"bell", b:"Every overdue loan with Log reminder and WhatsApp reminder buttons (to the borrower, or the class teacher for students)."},
   {h:"Register", ic:"checklist", b:"Desk sign-ins and class visits in one log. Batch check-in stages students or whole classes; Batch check-out lists who is still signed in. Edit an entry to add discipline notes."},
@@ -27926,6 +28032,12 @@ function saveAcademicPeriod(){
   DB.setup.currentTerm = TERM_LABEL_SCHEMES[scheme].terms[idx];
   DB.setup.currentSession = document.getElementById('setSession').value;
   DB.setup.sessionLabel = document.getElementById('setSessionLabel')?.value || 'Academic Session';
+  const ts = document.getElementById('setTermStart')?.value || '', te = document.getElementById('setTermEnd')?.value || '';
+  const ss = document.getElementById('setSessStart')?.value || '', se = document.getElementById('setSessEnd')?.value || '';
+  if(ts && te && te < ts){ toast('The term end date must be on or after the start date'); return; }
+  if(ss && se && se < ss){ toast('The session end date must be on or after the start date'); return; }
+  DB.setup.currentTermStart = ts; DB.setup.currentTermEnd = te;
+  DB.setup.currentSessionStart = ss; DB.setup.currentSessionEnd = se;
   saveDB(`Term & session updated: ${DB.setup.currentTerm || 'N/A'}`); render(); toast('Term & session saved');
 }
 function addClass(){
