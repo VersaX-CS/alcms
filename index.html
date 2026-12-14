@@ -8006,7 +8006,7 @@ function openTimedAlert({title, bodyHtml, actions}){
 let scheduleAlertDayKey = null, scheduleAlertedSlots = new Set();
 function checkScheduleAlerts(){
   if(!SESSION || !DB || !Array.isArray(DB.scheduleDays) || $('#timedAlertBackdrop')) return;
-  if(isSchoolClosed(todayISO()) || isEarlyClosedNow()) return;   // public holiday / no academic activities / closed early today
+  if(isSchedulingClosed(todayISO()) || isEarlyClosedNow()) return;   // public holiday / no academic activities / term ended / closed early today
   if(!DB.setup.notifTypes.schedule) return;
   const now = new Date();
   const dayKey = now.toDateString();
@@ -8166,7 +8166,7 @@ function checkOutstandingSummaryAlert(){
    period times are set. Fires once per period end per day; skipped if nobody is in the library. */
 let checkoutRemDayKey = null, checkoutRemFired = new Set();
 function checkCheckoutReminderAlerts(){
-  if(DB && (isSchoolClosed(todayISO()) || isEarlyClosedNow())) return;   // no periods are running today
+  if(DB && (isSchedulingClosed(todayISO()) || isEarlyClosedNow())) return;   // no periods are running today
   if(!SESSION || !DB || !Array.isArray(DB.scheduleDays) || $('#timedAlertBackdrop') || $('#checkoutRemBackdrop')) return;
   if(!DB.setup.notifTypes || !DB.setup.notifTypes.checkout || !isStaff()) return;
   const now = new Date();
@@ -8315,7 +8315,7 @@ function openCheckoutReminder(periods, endTime){
 function openClassEndingNow(){
   if(!isStaff()) return requireStaff('check students out');
   const today = todayISO();
-  if(isSchoolClosed(today) || isEarlyClosedNow()) return toast('No academic activities — no periods are running');
+  if(isSchedulingClosed(today) || isEarlyClosedNow()) return toast('No academic activities — no periods are running');
   if($('#checkoutRemBackdrop')) return;
   const now = new Date();
   const weekday = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'][now.getDay()];
@@ -13235,7 +13235,7 @@ function todaysBellBreakRows(weekday){
    source keeps its own row style (class rows show attendance detail; staff rows show a PASSED
    badge; break rows show NOW / IN n MIN); only the ordering merges. */
 function renderTodaysScheduleMergedHtml(dateKey, weekday){
-  const closed = closedDayFor(dateKey);
+  const closed = schedulingClosureFor(dateKey);
   if(closed) return `<div class="empty"><div class="big">🚫</div><strong>No academic activities today</strong><br>${esc(closedDayLabel(closed))} · ${esc(closedDayRangeText(closed))}</div>`;
   const rows = [...todaysClassScheduleRows(dateKey, weekday), ...todaysStaffScheduleRows(weekday), ...todaysBellBreakRows(weekday)];
   if(!rows.length) return '<div class="empty">Nothing scheduled today</div>';
@@ -20522,6 +20522,28 @@ function autoHolidayFor(k){
   const h = autoHolidaysForYear(+k.slice(0,4)).find(x=>x.enabled && x.observed===k);
   return h ? {id:'AUTO-'+h.key+'-'+h.year, type:'PUBLIC HOLIDAY', name:h.name, from:k, to:k, auto:true} : null;
 }
+/* ===== Term / session closing date =====
+   Once the closing date (the earlier of the term end and session end set in Setup) has passed, the library
+   schedule stops: Today's Schedule is empty, period alerts stop and nobody is counted as skipping. Loan due
+   dates are NOT moved (that only happens for the non-operational days / public holidays). Override: Setup →
+   "Keep scheduling after the closing date" (extension, summer classes), with an optional last date. */
+function schedulingEndKey(){
+  const ks = [DB.setup.currentTermEnd, DB.setup.currentSessionEnd].map(v=>String(v||'').slice(0,10)).filter(v=>/^\d{4}-\d{2}-\d{2}$/.test(v));
+  return ks.length ? ks.sort()[0] : '';
+}
+function scheduleExtension(){ const o = DB && DB.setup && DB.setup.scheduleExtension; return (o && o.enabled) ? o : null; }
+function termEndClosureFor(k){
+  const end = schedulingEndKey(); if(!end || k<=end) return null;
+  const ext = scheduleExtension(); if(ext && (!ext.until || k<=ext.until)) return null;
+  const which = String(DB.setup.currentTermEnd||'').slice(0,10)===end ? 'term' : 'session';
+  return {id:'TERM-END', type:'TERM ENDED', name:'End of '+which, from:k, to:k, termEnd:true, endKey:end, which};
+}
+function schedulingClosureFor(dateKey){
+  if(!dateKey || !DB) return null;
+  const k = String(dateKey).slice(0,10);
+  return closedDayFor(k) || termEndClosureFor(k);
+}
+function isSchedulingClosed(dateKey){ return !!schedulingClosureFor(dateKey); }
 function closedDayFor(dateKey){
   if(!dateKey || !DB) return null;
   const k = String(dateKey).slice(0,10);
@@ -20549,7 +20571,7 @@ function isEarlyClosedNow(){
 function closeForToday(){
   if(!isAdmin()) return requireAdmin('close the school for today');
   const today = todayISO();
-  if(isSchoolClosed(today)) return toast('Today is already a non-operational day');
+  if(isSchedulingClosed(today)) return toast('Today is already a non-operational day');
   confirmModal('Close the school for today at '+fmtTime(new Date().toTimeString().slice(0,5))+'? Every schedule item from now on is suspended and will not be counted as a skip. You can reopen it later today.', ()=>{
     if(!DB.earlyClosures || typeof DB.earlyClosures!=='object') DB.earlyClosures = {};
     const time = new Date().toTimeString().slice(0,5);
@@ -20568,7 +20590,7 @@ function reopenToday(){
 function earlyCloseBannerHtml(){
   const today = todayISO(), e = earlyClosureFor(today);
   if(e) return `<div class="card" style="padding:10px 14px;margin-bottom:12px;border-left:4px solid #B8863E;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:200px"><div style="font-weight:600">🚪 School closed early today at ${esc(fmtTime(e.time))}</div><div style="font-size:12px;color:var(--muted)">Schedules from ${esc(fmtTime(e.time))} onward are suspended and are not counted as skips.</div></div>${isAdmin()?`<button class="btn secondary small" onclick="reopenToday()">Reopen today</button>`:''}</div>`;
-  if(isAdmin() && !isSchoolClosed(today)) return `<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="btn secondary small" onclick="closeForToday()" title="School is closing before normal time — suspend the rest of today's schedule">🚪 Close for today</button></div>`;
+  if(isAdmin() && !isSchedulingClosed(today)) return `<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="btn secondary small" onclick="closeForToday()" title="School is closing before normal time — suspend the rest of today's schedule">🚪 Close for today</button></div>`;
   return '';
 }
 function closedDayNoticeHtml(){
@@ -20578,13 +20600,17 @@ function closedDayNoticeHtml(){
 function closedDayNoticeBaseHtml(){
   if(!DB) return '';
   const today = todayISO();
-  const now = closedDayFor(today);
+  const now = schedulingClosureFor(today);
+  if(now && now.termEnd){
+    return `<div class="card" style="padding:10px 14px;margin-bottom:12px;border-left:4px solid #B8863E"><div style="font-weight:600">🚫 Scheduling has stopped — the ${esc(now.which)} closed on ${esc(fmtDate(now.endKey))}</div><div style="font-size:12px;color:var(--muted)">Students are no longer scheduled and nobody is counted as skipping. ${isAdmin() ? `Running extension or summer classes? <a href="#" onclick="route='setup';render();return false;">Allow scheduling past the closing date in Setup</a>.` : 'Ask an admin if extension or summer classes are running.'}</div></div>`;
+  }
   const soon = []; const seenIds = new Set();
   for(let i=1;i<=7;i++){
-    const c = closedDayFor(isoAddDays(today,i));
+    const c = schedulingClosureFor(isoAddDays(today,i));
     if(c && c.from>today && !seenIds.has(c.id)){ seenIds.add(c.id); soon.push(c); }
   }
-  if(!now && !soon.length) return '';
+  const extNote = (!now && scheduleExtension() && schedulingEndKey() && today>schedulingEndKey()) ? `<div class="card" style="padding:10px 14px;margin-bottom:12px;border-left:4px solid #3B6EA5"><div style="font-weight:600">📅 Extension / summer classes — scheduling continues${scheduleExtension().until ? ' until '+esc(fmtDate(scheduleExtension().until)) : ''}</div><div style="font-size:12px;color:var(--muted)">The ${esc(DB.setup.scheduleExtension.reason||'term')} closing date was ${esc(fmtDate(schedulingEndKey()))}.</div></div>` : '';
+  if(!now && !soon.length) return extNote;
   const nowHtml = now ? `<div style="font-weight:600">🚫 No academic activities today — ${esc(closedDayLabel(now))}</div><div style="font-size:12px;color:var(--muted)">${esc(now.type.charAt(0)+now.type.slice(1).toLowerCase())} · ${esc(closedDayRangeText(now))}. Schedule alerts and skip tracking are paused.</div>` : '';
   const soonHtml = soon.length ? `<div style="font-size:12.5px;margin-top:${now?6:0}px">Coming up: ${soon.map(c=>`<strong>${esc(closedDayLabel(c))}</strong> (${esc(closedDayRangeText(c))})`).join(' · ')}</div>` : '';
   return `<div class="card" style="padding:10px 14px;margin-bottom:12px;border-left:4px solid ${now?'#B8863E':'#3B6EA5'}">${nowHtml}${soonHtml}</div>`;
@@ -20743,7 +20769,7 @@ function ensureSkipStore(){
 }
 function skipTrackingStart(){ ensureSkipStore(); return DB.skipTrackingStart||''; }
 function computeRawSkipsForDate(dateKey, onlyId){
-  if(isSchoolClosed(dateKey)) return [];   // no academic activities that day — nothing can be skipped
+  if(isSchedulingClosed(dateKey)) return [];   // no academic activities that day (holiday / term ended) — nothing can be skipped
   const day = weekdayForDateKey(dateKey);
   const rows = (DB.scheduleDays||[]).filter(r=> r[0]===day && r[1]);
   if(!rows.length) return [];
@@ -20822,7 +20848,7 @@ function getSkipRecords(opts){
   const out = [];
   let guard = 0;
   for(let k=from; k<=to && guard++<800; k=isoAddDays(k,1)){
-    if(isSchoolClosed(k)) continue;   // also hides skips frozen before the day was marked closed
+    if(isSchedulingClosed(k)) continue;   // also hides skips frozen before the day was marked closed
     const raw = k===today ? computeRawSkipsForDate(k, opts.userId) : (DB.skipLedger[k]||[]);
     raw.forEach(rec=>{
       if(opts.userId && rec.id!==opts.userId) return;
@@ -25261,6 +25287,12 @@ function pageSetup(){
       <div class="field"><label>${esc(DB.setup.sessionLabel||'Academic Session')} start date</label><input type="date" id="setSessStart" value="${esc(DB.setup.currentSessionStart||'')}"></div>
       <div class="field"><label>${esc(DB.setup.sessionLabel||'Academic Session')} end date</label><input type="date" id="setSessEnd" value="${esc(DB.setup.currentSessionEnd||'')}"></div>
     </div>
+    <div class="field"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="setExtEnabled" ${(DB.setup.scheduleExtension&&DB.setup.scheduleExtension.enabled)?'checked':''}> Keep scheduling after the closing date <span class="sub" style="font-weight:400">(extension / summer classes)</span></label></div>
+    <div class="field-row">
+      <div class="field"><label>Extension runs until <span class="sub" style="font-weight:400">(optional)</span></label><input type="date" id="setExtUntil" value="${esc((DB.setup.scheduleExtension&&DB.setup.scheduleExtension.until)||'')}"></div>
+      <div class="field"><label>Label <span class="sub" style="font-weight:400">(optional)</span></label><input id="setExtReason" value="${esc((DB.setup.scheduleExtension&&DB.setup.scheduleExtension.reason)||'')}" placeholder="e.g. Summer classes"></div>
+    </div>
+    <div class="sub" style="font-size:11.5px;margin:-4px 0 10px">${schedulingEndKey() ? `Closing date in use: <strong>${esc(fmtDate(schedulingEndKey()))}</strong> (the earlier of the term and session end). From the next day students are not scheduled and skips are not counted${(DB.setup.scheduleExtension&&DB.setup.scheduleExtension.enabled)?' — <strong>extension is ON</strong>':', unless the extension above is ticked'}. Loan due dates are not moved.` : 'Set a term or session end date above to stop scheduling automatically when it is reached.'}</div>
     <button class="btn secondary" onclick="saveAcademicPeriod()">Save term &amp; session</button>
   </div>
   <div class="card panel" id="closedDaysPanel">${renderClosedDaysPanel()}</div>
@@ -28035,6 +28067,8 @@ function saveAcademicPeriod(){
   if(ss && se && se < ss){ toast('The session end date must be on or after the start date'); return; }
   DB.setup.currentTermStart = ts; DB.setup.currentTermEnd = te;
   DB.setup.currentSessionStart = ss; DB.setup.currentSessionEnd = se;
+  const extOn = !!document.getElementById('setExtEnabled')?.checked, extUntil = document.getElementById('setExtUntil')?.value || '';
+  DB.setup.scheduleExtension = {enabled:extOn, until:extUntil, reason:(document.getElementById('setExtReason')?.value||'').trim()};
   saveDB(`Term & session updated: ${DB.setup.currentTerm || 'N/A'}`); render(); toast('Term & session saved');
 }
 function addClass(){
